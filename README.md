@@ -33,6 +33,15 @@ After a hardware run, set `USE_HARDWARE_BASELINE = True` in the repeated-secret 
 
 The gate notebook also decodes every known word at the sizes in `QFT_DECODER_WIDTHS`. It shows a computational-basis control and the inverse QFT side by side. The separate `results/qft_decoder_hardware.json` or `results/qft_decoder_aer.json` export preserves the observed words, error rates, and compiled two-qubit operations for each size. [Decoder benchmark](Gate_Baseline.ipynb#bobs-inverse-qft-on-known-words)
 
+The saved `ibm_fez` run measured 100 wrong outcomes in 8,192 shots for prepared 0 (1.22%) and 192 in 8,192 for prepared 1 (2.34%) on physical qubit 0. The repeated-secret model uses these two assignment rates when the hardware baseline is enabled. [Hardware baseline](results/gate_baseline_hardware.json)
+
+| QFT block size | Control word errors | Inverse QFT word errors |
+| --- | ---: | ---: |
+| 2 qubits | 930 / 16,384 (5.68%) | 2,392 / 16,384 (14.60%) |
+| 4 qubits | 5,681 / 65,536 (8.67%) | 36,251 / 65,536 (55.31%) |
+
+The decoder rates include state preparation, the compiled inverse QFT, and readout. The compiled two-qubit operation was CZ at both sizes. [Hardware decoder counts](results/qft_decoder_hardware.json)
+
 ## QFT alarm-response results
 
 The X-only sweep tested 300 attack settings with 1,024 trials each and a 100-attempt cap. **Reject on alarm** discards the key as soon as Bob alarms. **Reset on early alarm** lets Bob dismiss an alarm before the final attempt, clear his accumulated evidence, and keep testing the same key. Both policies reject the key if Bob alarms on the final attempt or his key differs from Alice's. Bob makes alarm decisions at attempts 25, 50, and 100 on the fixed schedule. The random schedule chooses 2–4 attempts for those decisions, always including attempt 100. [Full sweep data](results/qft_alarm_policy_sweep.csv)

@@ -27,13 +27,14 @@ from quantum_study.qft_exchange import (
     simulate_paths,
 )
 from quantum_study.qft_study import (
-    FIXED_LOOK_FRACTIONS,
     PREPARED_STATE_DETECTOR,
     _curve_rows,
     _study_rows,
+    _true_bit_probabilities,
     load_gate_baseline,
     run_qft_study,
 )
+from quantum_study.qft_sweep_grid import FIXED_LOOK_FRACTIONS
 from quantum_study.qft_sweep_scoring import (
     AlarmRule,
     Schedule,
@@ -318,7 +319,7 @@ class QFTStudyTests(unittest.TestCase):
         self.assertFalse(declaration_first[0])
 
         curves = _curve_rows(
-            paths,
+            _true_bit_probabilities(paths),
             "Joint-check surprisal",
             alarm_attempt,
             declaration_attempt,

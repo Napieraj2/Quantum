@@ -12,12 +12,11 @@ from .qft_exchange import (
     _validate_path_settings,
     simulate_paths,
 )
+from .qft_sweep_grid import percentage_looks
 from .qft_sweep_scoring import (
     DETECTORS,
-    FIXED_LOOK_FRACTIONS,
     PREPARED_STATE_DETECTOR,
     TARGET_FALSE_ALARM,
-    _percentage_looks,
     fit_alarm_rule,
     recovery_declarations,
     replay_alarm,
@@ -128,10 +127,9 @@ def _study_rows(
 
 # Project plots for proposal §3's alarm and recovery results over time.
 def _curve_rows(
-    paths, detector, alarm_attempt, declaration_attempt,
+    true_bits, detector, alarm_attempt, declaration_attempt,
     alarm_first, correct, declaration_first, attempts, block_qubits,
 ):
-    true_bits = _true_bit_probabilities(paths)
     # A same-attempt alarm suppresses that attempt's posterior update. A
     # declaration uses its triggering posterior. All later values are frozen.
     last_available = np.full(len(alarm_attempt), attempts - 1, dtype=int)
@@ -140,14 +138,12 @@ def _curve_rows(
         declaration_attempt[declaration_first] - 1
     )
 
+    available = np.flatnonzero(last_available >= 0)
+    cutoff = last_available[available]
+    probabilities = np.full((len(alarm_attempt), 4), 0.5)
     rows = []
     for attempt in range(1, attempts + 1):
-        indices = np.minimum(attempt - 1, last_available)
-        probabilities = np.full((len(indices), 4), 0.5)
-        available = indices >= 0
-        probabilities[available] = true_bits[
-            np.flatnonzero(available), indices[available]
-        ]
+        probabilities[available] = true_bits[available, np.minimum(attempt - 1, cutoff)]
         rows.append({
             "attempt": attempt,
             "block_qubits": block_qubits,
@@ -213,7 +209,7 @@ def run_qft_study(
         raise ValueError("eve_z_probabilities must contain at least one basis bias")
 
     # Proposal §2 calls for independent fitting and noise-only evaluation trials.
-    looks = _percentage_looks(attempts, FIXED_LOOK_FRACTIONS)
+    looks = percentage_looks(attempts)
     fit_root, null_root, attack_root, null_ties, attack_ties = (
         np.random.SeedSequence(seed).spawn(5)
     )
@@ -248,36 +244,28 @@ def run_qft_study(
     fit_statistics = _detector_statistics(fitted_null, checks_per_attempt)
     null_statistics = _detector_statistics(heldout_null, checks_per_attempt)
     attack_statistics = _detector_statistics(attack, checks_per_attempt)
-    rules = {
-        detector: fit_alarm_rule(values, looks, target_false_alarm)
-        for detector, values in fit_statistics.items()
-    }
     null_draws = np.random.default_rng(null_ties).random((trials, 1))
     attack_draws = np.random.default_rng(attack_ties).random((trials, 1))
-    false_alarms = {
-        detector: replay_alarm(
-            null_statistics[detector], looks, attempts, rule, null_draws,
-        ).first_alarm
-        for detector, rule in rules.items()
-    }
-    attack_alarms = {
-        detector: replay_alarm(
-            attack_statistics[detector], looks, attempts, rule, attack_draws,
-        ).first_alarm
-        for detector, rule in rules.items()
-    }
     declaration_attempt, declaration_guess = recovery_declarations(attack["posterior"], attempts)
+    true_bits = _true_bit_probabilities(attack)
 
     # Package proposal §3 outcomes and project acceptance metrics for the notebook.
     summaries, curves = [], []
-    for detector in rules:
+    for detector, fit_values in fit_statistics.items():
+        rule = fit_alarm_rule(fit_values, looks, target_false_alarm)
+        false_alarm = replay_alarm(
+            null_statistics[detector], looks, attempts, rule, null_draws,
+        ).first_alarm
+        alarm = replay_alarm(
+            attack_statistics[detector], looks, attempts, rule, attack_draws,
+        ).first_alarm
         summary, alarm_first, correct, declaration_first = _study_rows(
-            attack, detector, attack_alarms[detector], false_alarms[detector],
+            attack, detector, alarm, false_alarm,
             declaration_attempt, declaration_guess, attempts, block_qubits,
         )
         summaries.append(summary)
         curves.extend(_curve_rows(
-            attack, detector, attack_alarms[detector], declaration_attempt,
+            true_bits, detector, alarm, declaration_attempt,
             alarm_first, correct, declaration_first, attempts, block_qubits,
         ))
 

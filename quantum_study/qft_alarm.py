@@ -15,11 +15,10 @@ from .qft_study import (
     _path_rngs,
     _validate_study,
 )
+from .qft_sweep_grid import percentage_looks, random_looks
 from .qft_sweep_scoring import (
     DETECTORS,
-    FIXED_LOOK_FRACTIONS,
     TARGET_FALSE_ALARM,
-    _percentage_looks,
     fit_alarm_rule,
     recovery_declarations,
     replay_alarm,
@@ -29,13 +28,21 @@ from .qft_sweep_scoring import (
 # Project follow-up in README.md#qft-alarm-response-results. Reuse the fixed
 # schedule and randomly choose the number and timing of earlier decisions.
 def _look_schedules(rng, trials, attempts, look_range):
-    fewest, most = look_range
-    fixed = _percentage_looks(attempts, FIXED_LOOK_FRACTIONS)
-    # Pad shorter schedules with the final look. Replay only evaluates it once.
-    random = np.full((trials, most), attempts)
-    for row, count in zip(random, rng.integers(fewest, most + 1, trials)):
-        row[:count - 1] = np.sort(rng.choice(attempts - 1, count - 1, replace=False) + 1)
-    return {"Percentage": np.broadcast_to(fixed, (trials, len(fixed))), "Random": random}
+    fixed = percentage_looks(attempts)
+    return {
+        "Percentage": np.broadcast_to(fixed, (trials, len(fixed))),
+        "Random": random_looks(rng, trials, attempts, look_range),
+    }
+
+
+def _decisions(check_totals, schedules, rules, attempts, ties):
+    for detector, totals in zip(DETECTORS, check_totals):
+        for schedule, looks in schedules.items():
+            key = (detector, schedule)
+            yield key, replay_alarm(
+                totals, looks, attempts, rules[key], ties,
+                reset=True, tie_at_reset_look=True,
+            )
 
 
 # Project follow-up comparing alarm schedules and responses for uniform-bias Eves.
@@ -69,11 +76,7 @@ def run_qft_alarm_comparison(
         _look_schedules(schedule_rng, trials, attempts, random_look_range) for _ in range(3)
     )
     # Reuse a tie draw until the score resets, then draw independently for the fresh window.
-    tie_width = max(
-        looks.shape[1]
-        for schedules in (noise_looks, attack_looks)
-        for looks in schedules.values()
-    )
+    tie_width = max(looks.shape[1] for looks in fit_looks.values())
     noise_ties, attack_ties = np.random.default_rng(tie_seed).random(
         (2, trials, tie_width)
     )
@@ -86,32 +89,29 @@ def run_qft_alarm_comparison(
     fit_totals = _check_totals(simulate_paths(
         fit_rng, endpoint_rng=fit_endpoint_rng, include_posterior=False, **common,
     ))
-    rules = {
-        (detector, schedule): fit_alarm_rule(totals, looks, target_false_alarm)
-        for detector, totals in zip(DETECTORS, fit_totals)
-        for schedule, looks in fit_looks.items()
-    }
-    del fit_totals
+    rules = {}
+    for detector, totals in zip(DETECTORS, fit_totals):
+        moments = totals.mean(axis=0), totals.std(axis=0)
+        for schedule, looks in fit_looks.items():
+            rules[detector, schedule] = fit_alarm_rule(
+                totals, looks, target_false_alarm, moments=moments,
+            )
+    del fit_totals, totals
     noise_totals = _check_totals(simulate_paths(
         noise_rng, endpoint_rng=noise_endpoint_rng, include_posterior=False, **common,
     ))
-    noise_rates = {}
-    for detector, totals in zip(DETECTORS, noise_totals):
-        for schedule, looks in noise_looks.items():
-            key = (detector, schedule)
-            decision = replay_alarm(
-                totals, looks, attempts, rules[key], noise_ties,
-                reset=True, tie_at_reset_look=True,
-            )
-            noise_rates[key] = np.mean(decision.first_alarm <= attempts), decision.rejected.mean()
-    del noise_totals, totals
+    noise_rates = {
+        key: (np.mean(decision.first_alarm <= attempts), decision.rejected.mean())
+        for key, decision in _decisions(noise_totals, noise_looks, rules, attempts, noise_ties)
+    }
+    del noise_totals
 
     # Reuse each attack path across both detectors, schedules, and alarm responses.
     results = []
     for eve_count, path_seed in zip(coalition_sizes, attack_seed.spawn(len(coalition_sizes))):
         path_rng, endpoint_rng = _path_rngs(path_seed)
         paths = simulate_paths(
-            path_rng, endpoint_rng=endpoint_rng,
+            path_rng, endpoint_rng=endpoint_rng, include_bit_posterior=False,
             intercept_probability=intercept_probability,
             eve_z_probabilities=(eve_p_z,) * eve_count, **common,
         )
@@ -121,50 +121,45 @@ def run_qft_alarm_comparison(
         attack_totals = _check_totals(paths)
         del paths
 
-        for detector, totals in zip(DETECTORS, attack_totals):
-            for schedule, looks in attack_looks.items():
-                key = (detector, schedule)
-                decision = replay_alarm(
-                    totals, looks, attempts, rules[key], attack_ties,
-                    reset=True, tie_at_reset_look=True,
-                )
-                first = decision.first_alarm
-                crossed = first <= attempts
-                noise_crossing, noise_final = noise_rates[key]
-                settings = {
-                    "eve_count": eve_count,
-                    "eve_p_z": eve_p_z,
-                    "target_false_alarm": target_false_alarm,
-                    # Proposal §2 assumes independent interception. This is the
-                    # chance that at least one Eve hits a qubit on a given leg.
-                    "effective_intercept_probability": 1 - (1 - intercept_probability) ** eve_count,
-                    "schedule": schedule,
-                    "detector": detector,
-                    "trials": trials,
-                    "noise_crossing_rate": noise_crossing,
-                    "attack_crossing_rate": crossed.mean(),
-                    "recovered_before_first_crossing": int((recovered & (declared_at < first)).sum()),
-                }
-                # Project key-acceptance rules in validation/MODEL_NOTES.md#glossary.
-                # Both responses require Bob's final key to match Alice's.
-                for policy, rejected, noise_rejected, reset_sessions in (
-                    ("Reject on alarm", crossed, noise_crossing, False),
-                    ("Reset on interim alarm", decision.rejected, noise_final, decision.reset),
-                ):
-                    accepted = ~rejected & key_agrees
-                    exposed = accepted & recovered
-                    accepted_count = int(accepted.sum())
-                    exposed_count = int(exposed.sum())
-                    results.append({
-                        **settings,
-                        "alarm_policy": policy,
-                        "noise_reject_rate": noise_rejected,
-                        "sessions_reset": int(np.count_nonzero(reset_sessions)),
-                        "accepted_sessions": accepted_count,
-                        "exposed_accepted_keys": exposed_count,
-                        "exposed_after_reset": int((exposed & reset_sessions).sum()),
-                        "accepted_key_exposure_rate": (
-                            exposed_count / accepted_count if accepted_count else np.nan
-                        ),
-                    })
+        for key, decision in _decisions(attack_totals, attack_looks, rules, attempts, attack_ties):
+            detector, schedule = key
+            first = decision.first_alarm
+            crossed = first <= attempts
+            noise_crossing, noise_final = noise_rates[key]
+            settings = {
+                "eve_count": eve_count,
+                "eve_p_z": eve_p_z,
+                "target_false_alarm": target_false_alarm,
+                # Proposal §2 assumes independent interception. This is the
+                # chance that at least one Eve hits a qubit on a given leg.
+                "effective_intercept_probability": 1 - (1 - intercept_probability) ** eve_count,
+                "schedule": schedule,
+                "detector": detector,
+                "trials": trials,
+                "noise_crossing_rate": noise_crossing,
+                "attack_crossing_rate": crossed.mean(),
+                "recovered_before_first_crossing": int((recovered & (declared_at < first)).sum()),
+            }
+            # Project key-acceptance rules in validation/MODEL_NOTES.md#glossary.
+            # Both responses require Bob's final key to match Alice's.
+            for policy, rejected, noise_rejected, reset_sessions in (
+                ("Reject on alarm", crossed, noise_crossing, False),
+                ("Reset on interim alarm", decision.rejected, noise_final, decision.reset),
+            ):
+                accepted = ~rejected & key_agrees
+                exposed = accepted & recovered
+                accepted_count = int(accepted.sum())
+                exposed_count = int(exposed.sum())
+                results.append({
+                    **settings,
+                    "alarm_policy": policy,
+                    "noise_reject_rate": noise_rejected,
+                    "sessions_reset": int(np.count_nonzero(reset_sessions)),
+                    "accepted_sessions": accepted_count,
+                    "exposed_accepted_keys": exposed_count,
+                    "exposed_after_reset": int((exposed & reset_sessions).sum()),
+                    "accepted_key_exposure_rate": (
+                        exposed_count / accepted_count if accepted_count else np.nan
+                    ),
+                })
     return pd.DataFrame(results)

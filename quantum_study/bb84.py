@@ -98,13 +98,17 @@ def bb84_config(preset="quick"):
 # Bennett and Brassard (1984, pp. 175–177) define the preparations and sifting.
 # Scarani et al. (2009, §I.B.5) describe the intercept-resend error mechanism.
 # This model combines attack and baseline errors from proposal §2 as independent flips.
+def _attacked_rates(baseline, fraction, eve_p_z):
+    attack = 0.5 * fraction * np.repeat([1 - eve_p_z, eve_p_z], 2)
+    return baseline + (1 - 2 * baseline) * attack
+
+
 def sample_checks(
     rng, intercept_fraction, eve_p_z, *, retained_checks, trials, baseline
 ):
     """Sample state totals and errors for fixed-size sifted BB84 trials."""
     counts = rng.multinomial(retained_checks, [0.25] * 4, size=trials)
-    attack = 0.5 * intercept_fraction * np.repeat([1 - eve_p_z, eve_p_z], 2)
-    rates = baseline + (1 - 2 * baseline) * attack
+    rates = _attacked_rates(baseline, intercept_fraction, eve_p_z)
     return counts, rng.binomial(counts, rates)
 
 
@@ -159,8 +163,7 @@ def _wilson(events, trials):
 # Lee et al. (2023, §III.A, Eqs. (1)–(4)) motivate the pooled normal approximation.
 # The weighted moments extend it to the proposal §2 scores and randomly sampled states.
 def _normal_moments(checks, true_baseline, fraction, eve_p_z, fitted):
-    attack = 0.5 * fraction * np.repeat([1 - eve_p_z, eve_p_z], 2)
-    alternative = true_baseline + (1 - 2 * true_baseline) * attack
+    alternative = _attacked_rates(true_baseline, fraction, eve_p_z)
     pooled = alternative.mean()
     means, variances = [pooled], [pooled * (1 - pooled) / checks]
     for detector_fit in (fitted.reshape(2, 2).mean(1).repeat(2), fitted):
@@ -227,64 +230,7 @@ def _scenarios(config):
 # All detectors use the same evaluation trials, as specified in the paired comparison.
 def run_terminal(config):
     """Run the single-look proposal comparison and return tidy results."""
-    fit_rng, cutoff_rng, null_rng, attack_rng = [
-        np.random.default_rng(seed)
-        for seed in np.random.SeedSequence(config.terminal_seed).spawn(4)
-    ]
-    rows = []
-    scenarios = _scenarios(config)
-    for noise, q_z, q_x in config.noise_profiles:
-        true_rates = np.repeat([q_z, q_x], 2)
-        fits = _fits(fit_rng, true_rates, config)
-        for budget in config.check_budgets:
-            sampling = dict(retained_checks=budget, baseline=true_rates)
-            cutoff_data = sample_checks(
-                cutoff_rng, 0, 0.5, trials=config.cutoff_trials, **sampling
-            )
-            rules = [
-                _cutoffs(detector_scores(*cutoff_data, fit), config.target_false_alarm)
-                for _, _, fit in fits
-            ]
-            for fraction, eve_p_z, is_attack in scenarios:
-                rng = attack_rng if is_attack else null_rng
-                data = sample_checks(
-                    rng, fraction, eve_p_z,
-                    trials=config.evaluation_trials, **sampling,
-                )
-                tie_draws = rng.random((config.evaluation_trials, 1))
-                for (size, fit_id, fit), (cutoffs, ties) in zip(fits, rules):
-                    scores = detector_scores(*data, fit)
-                    alarms = (scores > cutoffs) | (
-                        (scores == cutoffs) & (tie_draws < ties)
-                    )
-                    events = alarms.sum(0)
-                    lower, upper = _wilson(events, config.evaluation_trials)
-                    means, deviations = _normal_moments(
-                        budget, true_rates, fraction, eve_p_z, fit
-                    )
-                    approximation = _normal_alarm(
-                        cutoffs, ties, means, deviations, budget
-                    )
-                    for index, detector in enumerate(DETECTORS):
-                        rows.append({
-                            "noise_profile": noise, "q_z": q_z, "q_x": q_x,
-                            "target_false_alarm": config.target_false_alarm,
-                            "retained_checks": budget,
-                            "calibration_trials_per_state": size,
-                            "baseline_fit": fit_id,
-                            "qhat_z0": fit[0], "qhat_z1": fit[1],
-                            "qhat_x_plus": fit[2], "qhat_x_minus": fit[3],
-                            "intercept_fraction": fraction, "eve_p_z": eve_p_z,
-                            "is_attack": is_attack, "detector": detector,
-                            "alarm_count": events[index],
-                            "trials": config.evaluation_trials,
-                            "alarm_rate": events[index] / config.evaluation_trials,
-                            "normal_approximation": approximation[index],
-                            "lower_95": lower[index], "upper_95": upper[index],
-                            "cutoff": cutoffs[index],
-                            "cutoff_tie_probability": ties[index],
-                        })
-    return pd.DataFrame(rows)
+    return _run(config, cumulative=False)
 
 
 # Proposal §2 uses repeated calibration to assess variation across independent fits.
@@ -306,7 +252,7 @@ def summarize_calibration(results):
     )
 
 
-# Proposal §2 compares cumulative checks, so each decision includes earlier samples.
+# Accumulate checks so the final-only mode is the one-look special case.
 def _sample_looks(rng, looks, fraction, eve_p_z, *, trials, baseline):
     counts = np.zeros((trials, 4), dtype=int)
     errors = np.zeros_like(counts)
@@ -353,76 +299,110 @@ def _null_standardization(looks, fitted):
     return np.asarray(centers), np.asarray(scales)
 
 
-# Proposal §2 targets a 5% chance of any false alarm across the scheduled decisions.
-def run_cumulative(config):
-    """Run the familywise-calibrated repeated-look comparison."""
+# Shared proposal §2 sweep. Both modes keep their own seeded streams and rules.
+def _run(config, cumulative):
+    if cumulative:
+        seed, cutoff_trials, evaluation_trials = (
+            config.cumulative_seed, config.cumulative_cutoff_trials,
+            config.cumulative_evaluation_trials,
+        )
+    else:
+        seed, cutoff_trials, evaluation_trials = (
+            config.terminal_seed, config.cutoff_trials, config.evaluation_trials,
+        )
     fit_rng, cutoff_rng, null_rng, attack_rng = [
-        np.random.default_rng(seed)
-        for seed in np.random.SeedSequence(config.cumulative_seed).spawn(4)
+        np.random.default_rng(child)
+        for child in np.random.SeedSequence(seed).spawn(4)
     ]
-    rows = []
-    scenarios = _scenarios(config)
+    rows, scenarios = [], _scenarios(config)
     for noise, q_z, q_x in config.noise_profiles:
         true_rates = np.repeat([q_z, q_x], 2)
         fits = _fits(fit_rng, true_rates, config)
         for budget in config.check_budgets:
-            looks = np.ceil(budget * np.asarray(config.look_fractions)).astype(int)
+            looks = (
+                np.ceil(budget * np.asarray(config.look_fractions)).astype(int)
+                if cumulative else np.array([budget])
+            )
             look_counts = tuple(map(int, looks))
             cutoff_data = _sample_looks(
                 cutoff_rng, looks, 0, 0.5,
-                trials=config.cumulative_cutoff_trials, baseline=true_rates,
+                trials=cutoff_trials, baseline=true_rates,
             )
             rules = []
-            # Project implementation. The largest standardized score calibrates all decisions together.
             for _, _, fit in fits:
-                centers, scales = _null_standardization(looks, fit)
-                maxima = _standardize(
-                    _scores_at_looks(*cutoff_data, fit), centers, scales
-                ).max(1)
-                cutoffs, ties = _cutoffs(maxima, config.target_false_alarm)
+                scores = _scores_at_looks(*cutoff_data, fit)
+                if cumulative:
+                    centers, scales = _null_standardization(looks, fit)
+                    scores = _standardize(scores, centers, scales)
+                else:
+                    centers = scales = None
+                cutoffs, ties = _cutoffs(scores.max(1), config.target_false_alarm)
                 rules.append((centers, scales, cutoffs, ties))
 
             for fraction, eve_p_z, is_attack in scenarios:
                 rng = attack_rng if is_attack else null_rng
                 data = _sample_looks(
                     rng, looks, fraction, eve_p_z,
-                    trials=config.cumulative_evaluation_trials,
-                    baseline=true_rates,
+                    trials=evaluation_trials, baseline=true_rates,
                 )
-                tie_draws = rng.random((config.cumulative_evaluation_trials, 1, 1))
+                tie_draws = rng.random((evaluation_trials, 1, 1))
                 for (size, fit_id, fit), rule in zip(fits, rules):
                     centers, scales, cutoffs, ties = rule
-                    standardized = _standardize(
-                        _scores_at_looks(*data, fit), centers, scales
-                    )
-                    alarms = (standardized > cutoffs) | (
-                        (standardized == cutoffs)
-                        & (tie_draws < ties.reshape(1, 1, -1))
+                    scores = _scores_at_looks(*data, fit)
+                    if cumulative:
+                        scores = _standardize(scores, centers, scales)
+                    else:
+                        means, deviations = _normal_moments(
+                            budget, true_rates, fraction, eve_p_z, fit
+                        )
+                        approximation = _normal_alarm(
+                            cutoffs, ties, means, deviations, budget
+                        )
+                    alarms = (scores > cutoffs) | (
+                        (scores == cutoffs) & (tie_draws < ties.reshape(1, 1, -1))
                     )
                     events = alarms.any(1).sum(0)
-                    lower, upper = _wilson(
-                        events, config.cumulative_evaluation_trials
-                    )
-                    for index, detector in enumerate(DETECTORS):
-                        rows.append({
-                            "noise_profile": noise, "q_z": q_z, "q_x": q_x,
-                            "target_false_alarm": config.target_false_alarm,
-                            "retained_checks": budget,
-                            "look_counts": look_counts,
-                            "calibration_trials_per_state": size,
-                            "baseline_fit": fit_id,
-                            "intercept_fraction": fraction, "eve_p_z": eve_p_z,
-                            "is_attack": is_attack, "detector": detector,
-                            "alarm_count": events[index],
-                            "trials": config.cumulative_evaluation_trials,
-                            "any_alarm_rate": (
-                                events[index] / config.cumulative_evaluation_trials
-                            ),
-                            "lower_95": lower[index], "upper_95": upper[index],
-                            "maximum_cutoff": cutoffs[index],
-                            "cutoff_tie_probability": ties[index],
+                    lower, upper = _wilson(events, evaluation_trials)
+                    base = {
+                        "noise_profile": noise, "q_z": q_z, "q_x": q_x,
+                        "target_false_alarm": config.target_false_alarm,
+                        "retained_checks": budget,
+                    }
+                    if cumulative:
+                        base["look_counts"] = look_counts
+                    base.update({
+                        "calibration_trials_per_state": size, "baseline_fit": fit_id,
+                    })
+                    if not cumulative:
+                        base.update({
+                            "qhat_z0": fit[0], "qhat_z1": fit[1],
+                            "qhat_x_plus": fit[2], "qhat_x_minus": fit[3],
                         })
+                    base.update({
+                        "intercept_fraction": fraction, "eve_p_z": eve_p_z,
+                        "is_attack": is_attack,
+                    })
+                    for index, detector in enumerate(DETECTORS):
+                        row = base.copy()
+                        row.update({
+                            "detector": detector,
+                            "alarm_count": events[index], "trials": evaluation_trials,
+                        })
+                        rate = events[index] / evaluation_trials
+                        row["any_alarm_rate" if cumulative else "alarm_rate"] = rate
+                        if not cumulative:
+                            row["normal_approximation"] = approximation[index]
+                        row.update({"lower_95": lower[index], "upper_95": upper[index]})
+                        row["maximum_cutoff" if cumulative else "cutoff"] = cutoffs[index]
+                        row["cutoff_tie_probability"] = ties[index]
+                        rows.append(row)
     return pd.DataFrame(rows)
+
+
+# Proposal §2 targets a 5% chance of any false alarm across scheduled decisions.
+def run_cumulative(config):
+    """Run the familywise-calibrated repeated-look comparison."""
+    return _run(config, cumulative=True)
 
 
 # Project display helper for the settings chosen in BB84.ipynb#configuration.

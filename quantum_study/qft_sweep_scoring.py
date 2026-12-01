@@ -6,17 +6,15 @@ for the ideal and hardware-informed endpoint modes.
 """
 
 from dataclasses import dataclass
-import json
 
 import numpy as np
 
 from .qft_exchange import CHECKS_PER_ATTEMPT, RECOVERY_CONFIDENCE, _checks_per_attempt
+from .qft_sweep_grid import percentage_looks, random_looks
 
 
-# Proposal §2 sets the schedule-wide false-alarm target. The project also
-# applies the proposal's check-budget fractions to the attempt schedule.
+# Proposal §2 sets the schedule-wide false-alarm target.
 TARGET_FALSE_ALARM = 0.05
-FIXED_LOOK_FRACTIONS = (0.25, 0.5, 1.0)
 PROPOSAL_CHECK_BUDGETS = (20, 50, 100)
 PREPARED_STATE_DETECTOR = "Prepared-state check errors"
 DETECTOR_FIELDS = {
@@ -75,11 +73,6 @@ def _field(setting, name, default=None):
     return getattr(setting, name, default)
 
 
-def _percentage_looks(horizon, percentages):
-    values = np.ceil(horizon * np.asarray(percentages)).astype(int)
-    return np.unique(np.clip(values, 1, horizon))
-
-
 def _constant_schedule(trials, values):
     values = np.asarray(values, dtype=int)
     return np.broadcast_to(values, (trials, len(values))).copy()
@@ -96,39 +89,35 @@ def make_schedule_catalog(setting, trials, seed):
         raise ValueError("trials must be a positive integer")
     study = _field(setting, "study")
     attempts = int(_field(setting, "attempts"))
-    fixed = _percentage_looks(attempts, FIXED_LOOK_FRACTIONS)
+    check_units = study == "proposal"
+    checks_per_look = CHECKS_PER_ATTEMPT if check_units else 1
+    budget_cap = attempts * checks_per_look
     schedules = {}
-    if study == "proposal":
-        check_cap = attempts * CHECKS_PER_ATTEMPT
+    if check_units:
         for budget in PROPOSAL_CHECK_BUDGETS:
-            if budget > check_cap:
+            if budget > budget_cap:
                 continue
             entries = (
                 ("checks_final", (budget,)),
-                ("checks_scheduled", _percentage_looks(budget, FIXED_LOOK_FRACTIONS)),
+                ("checks_scheduled", percentage_looks(budget)),
             )
             for name, looks in entries:
                 key = f"{name}_{budget}"
                 schedules[key] = Schedule(
                     name, _constant_schedule(trials, looks), "checks", budget,
                 )
-        # Convert whole-attempt decisions to indices in retained-check arrays.
-        schedules["attempt_25_50_100"] = Schedule(
-            "attempt_25_50_100",
-            _constant_schedule(trials, fixed * CHECKS_PER_ATTEMPT), "checks", check_cap,
-        )
-        return schedules
-
+    # Convert the common attempt schedule to retained checks for proposal rows.
     schedules["attempt_25_50_100"] = Schedule(
         "attempt_25_50_100",
-        _constant_schedule(trials, fixed), "attempts", attempts,
+        _constant_schedule(trials, percentage_looks(attempts) * checks_per_look),
+        "checks" if check_units else "attempts", budget_cap,
     )
     if study not in ("stress", "mixed"):
         return schedules
 
     schedules["attempt_10_50_90_100"] = Schedule(
         "attempt_10_50_90_100",
-        _constant_schedule(trials, _percentage_looks(attempts, (0.1, 0.5, 0.9, 1.0))),
+        _constant_schedule(trials, percentage_looks(attempts, (0.1, 0.5, 0.9, 1.0))),
         "attempts", attempts,
     )
     schedules["attempt_last_two"] = Schedule(
@@ -136,18 +125,9 @@ def make_schedule_catalog(setting, trials, seed):
         _constant_schedule(trials, np.unique((max(1, attempts - 1), attempts))),
         "attempts", attempts,
     )
-    # Choose 2--4 absolute decision times, always including the cap.  Padding
-    # repeats the cap and replay ignores repeated looks.
-    rng = np.random.default_rng(seed)
-    random = np.full((trials, 4), attempts, dtype=int)
-    for row, count in zip(random, rng.integers(2, 5, size=trials)):
-        count = min(int(count), attempts)
-        if count > 1:
-            row[:count - 1] = np.sort(
-                rng.choice(attempts - 1, size=count - 1, replace=False) + 1
-            )
     schedules["attempt_random"] = Schedule(
-        "attempt_random", random, "attempts", attempts,
+        "attempt_random", random_looks(np.random.default_rng(seed), trials, attempts),
+        "attempts", attempts,
     )
     return schedules
 
@@ -340,25 +320,6 @@ def replay(dataset, rules, schedules, ties, collect_reset=True):
     return output
 
 
-def setting_fields(setting, *, compact=True):
-    biases = tuple(_field(setting, "eve_z_probabilities", ()))
-    separators = (",", ":") if compact else None
-    return {
-        "setting_id": _field(setting, "setting_id"),
-        "study": _field(setting, "study"),
-        "block_qubits": int(_field(setting, "block_qubits")),
-        "attempts": int(_field(setting, "attempts")),
-        "noise_name": _field(setting, "noise_name"),
-        "q_z": float(_field(setting, "q_z")),
-        "q_x": float(_field(setting, "q_x")),
-        "eve_count": len(biases),
-        "intercept_probability": float(_field(setting, "intercept_probability")),
-        "eve_z_probabilities": json.dumps(biases, separators=separators),
-        "redraw_probability": float(_field(setting, "redraw_probability")),
-        "confirmation": bool(_field(setting, "confirmation", False)),
-    }
-
-
 def _event_masks(dataset, result, schedule):
     trials = len(result.rejected)
     secret = np.asarray(dataset["secret"], dtype=int)
@@ -400,21 +361,42 @@ def _costs(result, schedule, block_qubits, policy):
     # A reset continues the physical exchange.  Only the reject policy stops
     # at its first alarm; all other sessions reach the schedule cap.
     stopping = result.first_alarm if policy == "reject" else schedule.budget
+    completed = np.where(result.rejected, stopping, schedule.budget)
     if schedule.unit == "checks":
-        retained = np.where(result.rejected, stopping, schedule.budget)
-        checks = retained
+        checks = completed
         checks_per_block = block_qubits // 2
         if checks_per_block < 1:
             raise ValueError("check-unit schedules require blocks of at least two qubits")
         transmissions = (
-            (retained + checks_per_block - 1) // checks_per_block
+            (completed + checks_per_block - 1) // checks_per_block
         ) * block_qubits * 2
     else:
-        completed = np.where(result.rejected, stopping, schedule.budget)
         checks_per_attempt = _checks_per_attempt(block_qubits)
         checks = checks_per_attempt * completed
         transmissions = 2 * (4 + checks_per_attempt) * completed
     return float(np.mean(checks)), float(np.mean(transmissions))
+
+
+def _row_prefix(base, key, schedules, fit_trials):
+    detector, schedule_key, policy = key
+    schedule = schedules[schedule_key]
+    return schedule, {
+        **base,
+        "detector": detector,
+        "schedule": schedule.name,
+        "policy": policy,
+        "retained_check_budget": schedule.budget if schedule.unit == "checks" else None,
+        "fit_trials": int(fit_trials),
+    }
+
+
+def _event_counts(masks, selected=None):
+    return {
+        name: None if mask is None else int(np.count_nonzero(
+            mask if selected is None else mask & selected
+        ))
+        for name, mask in masks.items()
+    }
 
 
 def summarize_mode(
@@ -423,32 +405,24 @@ def summarize_mode(
     """Return ``(summary_rows, event_masks)`` for one endpoint mode."""
     rows = []
     events = {}
-    base = setting_fields(setting)
+    base = setting.fields()
     for key, attack in attack_replays.items():
-        detector, schedule_key, policy = key
-        schedule = schedules[schedule_key]
+        schedule, row = _row_prefix(base, key, schedules, fit_trials)
         noise = noise_replays[key]
         masks = _event_masks(attack_dataset, attack, schedule)
         mean_checks, mean_transmissions = _costs(
-            attack, schedule, int(_field(setting, "block_qubits")), policy,
+            attack, schedule, setting.block_qubits, key[2],
         )
-        row = {
-            **base,
-            "detector": detector,
-            "schedule": schedule.name,
-            "policy": policy,
-            "retained_check_budget": schedule.budget if schedule.unit == "checks" else None,
-            "fit_trials": int(fit_trials),
+        row.update({
             "mode": mode,
             "trials": len(attack.rejected),
             "noise_trials": len(noise.rejected),
             "noise_alarm_count": int(np.count_nonzero(noise.first_alarm <= schedule.budget)),
             "noise_reject_count": int(np.count_nonzero(noise.rejected)),
-            **{name: None if mask is None else int(np.count_nonzero(mask))
-               for name, mask in masks.items()},
+            **_event_counts(masks),
             "mean_checks": mean_checks,
             "mean_qubit_transmissions": mean_transmissions,
-        }
+        })
         rows.append(row)
         events[key] = masks
     return rows, events
@@ -457,21 +431,12 @@ def summarize_mode(
 def summarize_paired(setting, fit_trials, schedules, ideal_events, hardware_events):
     """Return paired discordance-count rows for matching ideal/hardware trials."""
     rows = []
-    base = setting_fields(setting)
+    base = setting.fields()
     for key in ideal_events:
         if key not in hardware_events:
             raise ValueError("ideal and hardware replay keys differ")
-        detector, schedule_key, policy = key
-        schedule = schedules[schedule_key]
-        row = {
-            **base,
-            "detector": detector,
-            "schedule": schedule.name,
-            "policy": policy,
-            "retained_check_budget": schedule.budget if schedule.unit == "checks" else None,
-            "fit_trials": int(fit_trials),
-            "trials": len(next(iter(ideal_events[key].values()))),
-        }
+        _, row = _row_prefix(base, key, schedules, fit_trials)
+        row["trials"] = len(next(iter(ideal_events[key].values())))
         for metric in (
             "bob_alarm_first", "any_alarm_count", "correct_recovery", "accepted",
             "exposed", "final_key_agreement_count",
@@ -479,15 +444,15 @@ def summarize_paired(setting, fit_trials, schedules, ideal_events, hardware_even
             ideal = ideal_events[key][metric]
             hardware = hardware_events[key][metric]
             if ideal is None or hardware is None:
-                row[f"{metric}_both"] = None
-                row[f"{metric}_ideal_only"] = None
-                row[f"{metric}_hardware_only"] = None
-                row[f"{metric}_neither"] = None
-                continue
-            row[f"{metric}_both"] = int(np.count_nonzero(ideal & hardware))
-            row[f"{metric}_ideal_only"] = int(np.count_nonzero(ideal & ~hardware))
-            row[f"{metric}_hardware_only"] = int(np.count_nonzero(~ideal & hardware))
-            row[f"{metric}_neither"] = int(np.count_nonzero(~ideal & ~hardware))
+                counts = (None,) * 4
+            else:
+                counts = tuple(int(np.count_nonzero(mask)) for mask in (
+                    ideal & hardware, ideal & ~hardware,
+                    ~ideal & hardware, ~ideal & ~hardware,
+                ))
+            row.update((f"{metric}_{suffix}", count) for suffix, count in zip(
+                ("both", "ideal_only", "hardware_only", "neither"), counts,
+            ))
         rows.append(row)
     return rows
 
@@ -496,23 +461,16 @@ def summarize_by_secret(setting, mode, fit_trials, schedules, events, secret):
     """Return attack counts by repeated four-bit secret for selected replay keys."""
     secret = np.asarray(secret, dtype=int)
     rows = []
-    base = setting_fields(setting)
+    base = setting.fields()
     for key, masks in events.items():
-        detector, schedule_key, policy = key
-        schedule = schedules[schedule_key]
+        _, prefix = _row_prefix(base, key, schedules, fit_trials)
         for value in range(16):
             selected = secret == value
             rows.append({
-                **base,
-                "detector": detector,
-                "schedule": schedule.name,
-                "policy": policy,
-                "retained_check_budget": schedule.budget if schedule.unit == "checks" else None,
-                "fit_trials": int(fit_trials),
+                **prefix,
                 "mode": mode,
                 "secret": value,
                 "trials": int(np.count_nonzero(selected)),
-                **{name: None if mask is None else int(np.count_nonzero(mask & selected))
-                   for name, mask in masks.items()},
+                **_event_counts(masks, selected),
             })
     return rows

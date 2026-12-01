@@ -369,10 +369,6 @@ def _weighted_check_error_increments(rates, mismatches):
     return increments
 
 
-def _weighted_check_errors(rates, mismatches):
-    return _weighted_check_error_increments(rates, mismatches).sum(axis=(1, 2))
-
-
 def _joint_check_increments(null, candidate_checks, observed):
     """Split a block's joint surprisal into chronological prefix increments."""
     prefix_match = np.ones(null.shape, dtype=bool)
@@ -451,19 +447,14 @@ def _simulate_paths(
         raise ValueError("redraw_probability must be a probability scalar")
     redraw_probability = float(redraw)
 
-    endpoint_modes = dict(endpoint_modes)
-    endpoint_rngs = dict(endpoint_rngs)
-    if not endpoint_modes or endpoint_modes.keys() != endpoint_rngs.keys():
-        raise ValueError("endpoint_modes and endpoint_rngs must have the same nonempty names")
-    readout_by_mode, has_readout_by_mode = {}, {}
+    readout_by_mode = {}
     for name, errors in endpoint_modes.items():
         errors = np.asarray(errors, dtype=float)
         if errors.shape != (2,) or not np.all((0 <= errors) & (errors <= 1)):
             raise ValueError(
                 f"endpoint mode {name!r} must contain P(1|0) and P(0|1) in [0, 1]"
             )
-        readout_by_mode[name] = errors
-        has_readout_by_mode[name] = bool(errors.any())
+        readout_by_mode[name] = errors, bool(errors.any())
 
     # Proposal §2 uses the same secret in each attempt and fresh checks in each block.
     single_qubit = qubits == 1
@@ -490,34 +481,24 @@ def _simulate_paths(
     log_posterior = np.full((trials, 16), -np.log(16))
     if include_posterior:
         posterior = np.empty((trials, attempts, 16))
-    errors = {
-        name: np.empty((trials, attempts), dtype=int)
-        for name in endpoint_modes
-    }
-    scores = {
-        name: np.empty((trials, attempts))
-        for name in endpoint_modes
-    }
-    if include_prepared_state:
-        prepared_state_scores = {
-            name: np.empty((trials, attempts))
-            for name in endpoint_modes
-        }
-    if include_check_increments:
-        retained_checks = attempts * checks_per_attempt
-        check_error_increments = {
-            name: np.empty((trials, retained_checks), dtype=np.int8)
-            for name in endpoint_modes
-        }
-        joint_score_increments = {
-            name: np.empty((trials, retained_checks))
-            for name in endpoint_modes
+    attempt_shape = (trials, attempts)
+    increment_shape = (trials, attempts * checks_per_attempt)
+    mode_paths = {}
+    for name in endpoint_modes:
+        paths = {
+            "secret": secret,
+            "check_errors": np.empty(attempt_shape, dtype=int),
+            "joint_score": np.empty(attempt_shape),
+            "final_key_agrees": None,
         }
         if include_prepared_state:
-            prepared_state_increments = {
-                name: np.empty((trials, retained_checks))
-                for name in endpoint_modes
-            }
+            paths["prepared_state_score"] = np.empty(attempt_shape)
+        if include_check_increments:
+            paths["check_error_increments"] = np.empty(increment_shape, dtype=np.int8)
+            paths["joint_score_increments"] = np.empty(increment_shape)
+            if include_prepared_state:
+                paths["prepared_state_score_increments"] = np.empty(increment_shape)
+        mode_paths[name] = paths
     signal_shape = (trials, blocks, qubits)
     basis_state = None
     if redraw_probability != 1.0:
@@ -553,17 +534,16 @@ def _simulate_paths(
         states = np.stack((np.ones_like(phases), phases), axis=-1) / np.sqrt(2)
         if redraw_probability == 1.0:
             # Preserve the original vectorized RNG order and seeded outputs.
-            _sample_paulis(states, rng, q_z, q_x)
-            forward = _intercept_leg(
-                states, rng, interception_rates[:, None, None],
-                eve_z_probabilities, keep_first=False,
-            )
-            states[..., 1] *= rotations[message]
-            _sample_paulis(states, rng, q_z, q_x)
-            returned = _intercept_leg(
-                states, rng, interception_rates[:, None, None],
-                eve_z_probabilities, keep_first=True,
-            )
+            leg_records = []
+            for keep_first in (False, True):
+                _sample_paulis(states, rng, q_z, q_x)
+                leg_records.append(_intercept_leg(
+                    states, rng, interception_rates[:, None, None],
+                    eve_z_probabilities, keep_first=keep_first,
+                ))
+                if not keep_first:
+                    states[..., 1] *= rotations[message]
+            forward, returned = leg_records
             states[..., 1] *= phases.conj()
         else:
             # Basis memory follows physical block order across both legs.
@@ -571,19 +551,15 @@ def _simulate_paths(
             returned = np.empty(signal_shape, dtype=np.int8)
             for block in range(blocks):
                 block_states = states[:, block]
-                _sample_paulis(block_states, rng, q_z, q_x)
-                forward[:, block] = _intercept_leg_sticky(
-                    block_states, rng, interception_rates,
-                    eve_z_probabilities, redraw_probability, basis_state,
-                    keep_first=False,
-                )
-                block_states[..., 1] *= rotations[message[:, block]]
-                _sample_paulis(block_states, rng, q_z, q_x)
-                returned[:, block] = _intercept_leg_sticky(
-                    block_states, rng, interception_rates,
-                    eve_z_probabilities, redraw_probability, basis_state,
-                    keep_first=True,
-                )
+                for records, keep_first in ((forward, False), (returned, True)):
+                    _sample_paulis(block_states, rng, q_z, q_x)
+                    records[:, block] = _intercept_leg_sticky(
+                        block_states, rng, interception_rates,
+                        eve_z_probabilities, redraw_probability, basis_state,
+                        keep_first=keep_first,
+                    )
+                    if not keep_first:
+                        block_states[..., 1] *= rotations[message[:, block]]
                 block_states[..., 1] *= phases[:, block].conj()
 
         # Sample the inverse-QFT measurement in Papadopoulos and Linvill, Eq. (3).
@@ -615,9 +591,10 @@ def _simulate_paths(
                 )
                 candidate_checks = block_bits[:, checks].transpose(1, 2, 0, 3)
 
-        for name, readout_errors in readout_by_mode.items():
+        for name, (readout_errors, has_readout) in readout_by_mode.items():
+            paths = mode_paths[name]
             reported = decoded_blocks
-            if has_readout_by_mode[name]:
+            if has_readout:
                 reported = decoded_blocks.copy()
                 reported ^= (
                     endpoint_rngs[name].random(reported.shape)
@@ -626,11 +603,11 @@ def _simulate_paths(
             last_decoded[name] = reported
             observed = np.take_along_axis(reported, checks, axis=check_axis)
             mismatches = observed != values
-            errors[name][:, attempt] = mismatches.sum(axis=(1, 2))
+            paths["check_errors"][:, attempt] = mismatches.sum(axis=(1, 2))
 
             # Proposal §2 uses the sum of each block's joint surprisal.
             if wide_block:
-                if has_readout_by_mode[name]:
+                if has_readout:
                     likelihood = _fourier_readout_pattern_probability(
                         coherence, observed, checks, readout_errors,
                     )
@@ -644,16 +621,16 @@ def _simulate_paths(
                     )
                 if include_prepared_state:
                     check_ones = np.take_along_axis(p_one, checks, axis=-1)
-                    if has_readout_by_mode[name]:
+                    if has_readout:
                         p01, p10 = readout_errors
                         check_ones = p01 + (1 - p01 - p10) * check_ones
                     rates = np.where(values != 0, 1 - check_ones, check_ones)
-                    prepared_state_scores[name][:, attempt] = (
-                        _weighted_check_errors(rates, mismatches)
+                    paths["prepared_state_score"][:, attempt] = (
+                        _weighted_check_error_increments(rates, mismatches).sum(axis=(1, 2))
                     )
             else:
                 null = physical_null
-                if has_readout_by_mode[name]:
+                if has_readout:
                     null = _readout_distribution(null, readout_errors)
                 same_pattern = (
                     candidate_checks == observed[..., None, :]
@@ -667,25 +644,25 @@ def _simulate_paths(
                     prepared_increment = _prepared_state_increments(
                         null, candidate_checks, values, mismatches,
                     )
-                    prepared_state_scores[name][:, attempt] = prepared_increment.sum(
+                    paths["prepared_state_score"][:, attempt] = prepared_increment.sum(
                         axis=(1, 2),
                     )
 
             likelihood[likelihood >= _NEAR_ONE] = 1.0
-            scores[name][:, attempt] = -np.log(
+            paths["joint_score"][:, attempt] = -np.log(
                 np.maximum(likelihood, _TINY)
             ).sum(axis=-1)
             if include_check_increments:
                 start = attempt * checks_per_attempt
                 stop = start + checks_per_attempt
-                check_error_increments[name][:, start:stop] = (
+                paths["check_error_increments"][:, start:stop] = (
                     mismatches.reshape(trials, checks_per_attempt)
                 )
-                joint_score_increments[name][:, start:stop] = (
+                paths["joint_score_increments"][:, start:stop] = (
                     joint_increment.reshape(trials, checks_per_attempt)
                 )
                 if include_prepared_state:
-                    prepared_state_increments[name][:, start:stop] = (
+                    paths["prepared_state_score_increments"][:, start:stop] = (
                         prepared_increment.reshape(trials, checks_per_attempt)
                     )
 
@@ -715,37 +692,18 @@ def _simulate_paths(
         if include_posterior:
             posterior[:, attempt] = np.exp(log_posterior)
 
-    # Package each endpoint mode while sharing Eve's common posterior arrays.
-    mode_paths = {}
-    bit_posterior = None
+    # Finalize each endpoint mode while sharing Eve's common posterior arrays.
     if include_posterior and include_bit_posterior:
         bit_posterior = posterior @ secret_bits
-    for name in endpoint_modes:
+    for name, paths in mode_paths.items():
         final_key = np.take_along_axis(
             last_decoded[name], payload, axis=check_axis,
         ).reshape(trials, 4)
-        paths = {
-            "secret": secret,
-            "check_errors": errors[name],
-            "joint_score": scores[name],
-            "final_key_agrees": (
-                final_key == secret_bits[secret]
-            ).all(axis=1),
-        }
-        if include_prepared_state:
-            paths["prepared_state_score"] = prepared_state_scores[name]
-        if include_check_increments:
-            paths["check_error_increments"] = check_error_increments[name]
-            paths["joint_score_increments"] = joint_score_increments[name]
-            if include_prepared_state:
-                paths["prepared_state_score_increments"] = (
-                    prepared_state_increments[name]
-                )
+        paths["final_key_agrees"] = (final_key == secret_bits[secret]).all(axis=1)
         if include_posterior:
             paths["posterior"] = posterior
             if include_bit_posterior:
                 paths["bit_posterior"] = bit_posterior
-        mode_paths[name] = paths
     return mode_paths
 
 

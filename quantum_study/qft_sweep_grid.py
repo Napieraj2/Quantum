@@ -1,10 +1,12 @@
-"""Editable profiles and the published settings for the paired QFT sweep."""
+"""Editable QFT profiles, published settings, and alarm schedule construction."""
 
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
+
+import numpy as np
 
 
 SWEEP_PROFILES = {
@@ -22,6 +24,29 @@ SWEEP_PROFILES = {
 
 PUBLISHED_RESULTS = Path(__file__).resolve().parents[1] / "results/qft_readout_sweep"
 MODES = ("ideal", "hardware_informed")
+FIXED_LOOK_FRACTIONS = (0.25, 0.5, 1.0)
+SETTING_FIELDS = (
+    "setting_id", "study", "block_qubits", "attempts", "noise_name", "q_z", "q_x",
+    "eve_count", "intercept_probability", "eve_z_probabilities", "redraw_probability",
+    "confirmation",
+)
+
+
+# Apply the proposal's check-budget fractions to either checks or attempts.
+def percentage_looks(horizon, percentages=FIXED_LOOK_FRACTIONS):
+    values = np.ceil(horizon * np.asarray(percentages)).astype(int)
+    return np.unique(np.clip(values, 1, horizon))
+
+
+def random_looks(rng, trials, attempts, look_range=(2, 4)):
+    """Sample the earlier decisions and pad shorter schedules with the cap."""
+    fewest, most = look_range
+    looks = np.full((trials, most), attempts, dtype=int)
+    for row, count in zip(looks, rng.integers(fewest, most + 1, size=trials)):
+        earlier = min(int(count), attempts) - 1
+        if earlier > 0:
+            row[:earlier] = np.sort(rng.choice(attempts - 1, earlier, replace=False) + 1)
+    return looks
 
 
 @dataclass(frozen=True)
@@ -46,8 +71,8 @@ class SweepSetting:
             self.q_z, self.q_x, self.eve_z_probabilities, self.intercept_probability,
             self.redraw_probability, self.schedule, "uniform_repeated_4bit",
         )
-        digest = sha256(json.dumps(physical, separators=(",", ":"), allow_nan=False).encode())
-        object.__setattr__(self, "setting_id", f"setting-{digest.hexdigest()[:20]}")
+        digest = sha256(json.dumps(physical, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+        object.__setattr__(self, "setting_id", f"setting-{digest[:20]}")
 
     @property
     def schedule(self):
@@ -56,6 +81,25 @@ class SweepSetting:
     @property
     def eve_count(self):
         return len(self.eve_z_probabilities)
+
+    @property
+    def calibration_name(self):
+        family = "proposal" if self.study == "proposal" else "attempts"
+        return ":".join(map(str, (
+            family, self.block_qubits, self.attempts, self.q_z, self.q_x,
+        )))
+
+    def fields(self, *, compact=True):
+        """Return the setting columns shared by manifests and result tables."""
+        values = (
+            self.setting_id, self.study, int(self.block_qubits), int(self.attempts),
+            self.noise_name, float(self.q_z), float(self.q_x), self.eve_count,
+            float(self.intercept_probability), json.dumps(
+                self.eve_z_probabilities, separators=(",", ":") if compact else None,
+            ),
+            float(self.redraw_probability), bool(self.confirmation),
+        )
+        return dict(zip(SETTING_FIELDS, values))
 
 
 def _published_settings():
@@ -71,19 +115,29 @@ def _published_settings():
     return settings
 
 
+def group_settings(settings):
+    """Group settings by calibration, with expensive groups scheduled first."""
+    groups = {}
+    for setting in settings:
+        groups.setdefault(setting.calibration_name, []).append(setting)
+    return dict(sorted(groups.items(), key=lambda item: (
+        item[1][0].block_qubits >= 8,
+        len(item[1]) * item[1][0].block_qubits * item[1][0].attempts,
+    ), reverse=True))
+
+
 def build_settings(profile_name=None):
     """Expand the named profile or reproduce the published grid in saved order."""
     if profile_name is None:
         return _published_settings()
 
     profile = SWEEP_PROFILES[profile_name]
-    cases = product(
+    settings = []
+    for width, cap, (name, q_z, q_x), biases, intercept, redraw in product(
         profile["block_qubits"], profile["attempts"], profile["noise_profiles"],
         profile["eve_z_probabilities"], profile["intercept_probabilities"],
         profile["redraw_probabilities"],
-    )
-    settings = []
-    for width, cap, (name, q_z, q_x), biases, intercept, redraw in cases:
+    ):
         if type(width) is not int or width not in (1, 2, 4):
             raise ValueError("Custom block_qubits must be 1, 2, or 4")
         if type(cap) is not int or cap < 4:

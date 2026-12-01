@@ -156,12 +156,20 @@ def _null_decoding_probabilities_8(coherence, rotations):
 # the decoder from Papadopoulos and Linvill, §4.1, Eq. (3).
 def _null_coherence(phases, candidates, rotations, q_z, q_x):
     # A local Pauli channel leaves equatorial states with diagonals (1/2, 1/2).
-    # Its only changing entry is the coherence rho[1, 0].
-    coherence_scale = 1 - q_z - 2 * q_x
+    # Its only changing entry is the coherence rho[1, 0]. Rates may vary over
+    # the batch dimensions but are shared across a block's local signals.
+    scale = 1 - q_z - 2 * q_x
+    first_scale = second_scale = scale
+    first_flip = second_flip = q_z
+    if np.ndim(scale):
+        first_scale = np.asarray(scale)[..., None]
+        first_flip = np.asarray(q_z)[..., None]
+        second_scale = first_scale[..., None, :]
+        second_flip = first_flip[..., None, :]
     coherence = phases / 2
-    coherence = coherence_scale * coherence + q_z * coherence.conj()
+    coherence = first_scale * coherence + first_flip * coherence.conj()
     coherence = coherence[..., None, :] * rotations[candidates]
-    coherence = coherence_scale * coherence + q_z * coherence.conj()
+    coherence = second_scale * coherence + second_flip * coherence.conj()
     coherence *= phases.conj()[..., None, :]
     return coherence
 

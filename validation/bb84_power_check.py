@@ -1,9 +1,10 @@
 """Exact single-look BB84 detector power with known error rates.
 
-The attack model and score definitions are the controls specified in the
-project proposal, §2.  The reference basis-error rates come from Erven et al.,
-§4 (https://arxiv.org/abs/0901.0960v2).  This file deliberately remains an
-independent fixed-count calculation rather than importing the main study.
+Independent calculation contributed by Ian Chuang. The attack model and score
+definitions are the controls specified in the project proposal, §2. The
+reference basis-error rates come from Erven et al., §4
+(https://arxiv.org/abs/0901.0960v2). This deliberately remains a fixed-count
+calculation rather than importing the main study.
 """
 
 from __future__ import annotations
@@ -16,7 +17,6 @@ import numpy as np
 from scipy.stats import binom, norm
 
 
-STATES = ("Z0", "Z1", "X+", "X-")
 BASELINE = np.array([0.002, 0.002, 0.038, 0.038], dtype=float)
 COUNTS = np.array([25, 25, 25, 25], dtype=int)
 F_VALUES = (0.0, 0.005, 0.01, 0.025, 0.05, 0.10, 0.20)

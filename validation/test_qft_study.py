@@ -93,19 +93,13 @@ class QFTStudyTests(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 load_gate_baseline(directory / "missing.json")
 
-            path.write_text(json.dumps({
-                "source": "hardware", "shots_0": 10, "errors_0": 11,
-                "shots_1": 10, "errors_1": 0,
-            }), encoding="utf-8")
-            with self.assertRaises(ValueError):
-                load_gate_baseline(path)
-
-            path.write_text(json.dumps({
-                "source": "unknown", "shots_0": 10, "errors_0": 0,
-                "shots_1": 10, "errors_1": 0,
-            }), encoding="utf-8")
-            with self.assertRaises(ValueError):
-                load_gate_baseline(path)
+            for source, errors_0 in (("hardware", 11), ("unknown", 0)):
+                path.write_text(json.dumps({
+                    "source": source, "shots_0": 10, "errors_0": errors_0,
+                    "shots_1": 10, "errors_1": 0,
+                }), encoding="utf-8")
+                with self.subTest(source=source), self.assertRaises(ValueError):
+                    load_gate_baseline(path)
 
     def test_random_alarm_looks_include_the_end_and_vary_by_session(self):
         self.assertEqual(FIXED_LOOK_FRACTIONS, (0.25, 0.5, 1.0))
@@ -143,7 +137,13 @@ class QFTStudyTests(unittest.TestCase):
             )
 
     def test_endpoint_assignment_rng_does_not_change_eves_seeded_path(self):
-        def study_posterior(readout_errors):
+        runners = (
+            (qft_study_module, qft_study_module.run_qft_study, 17, {}),
+            (qft_alarm_module, qft_alarm_module.run_qft_alarm_comparison, 19, {
+                "coalition_sizes": (1,), "random_look_range": (2, 2),
+            }),
+        )
+        for module, runner, seed, extra in runners:
             captured = []
 
             def record(rng, **kwargs):
@@ -153,39 +153,17 @@ class QFTStudyTests(unittest.TestCase):
                     captured.append(paths["posterior"].copy())
                 return paths
 
-            with patch.object(qft_study_module, "simulate_paths", side_effect=record):
-                qft_study_module.run_qft_study(
-                    attempts=5, trials=16, block_qubits=2,
-                    intercept_probability=0.3, seed=17,
-                    readout_errors=readout_errors,
-                )
-            self.assertEqual(len(captured), 1)
-            return captured[0]
-
-        def alarm_posterior(readout_errors):
-            captured = []
-
-            def record(rng, **kwargs):
-                self.assertIsNot(kwargs["endpoint_rng"], rng)
-                paths = simulate_paths(rng, **kwargs)
-                if kwargs.get("intercept_probability", 0) > 0:
-                    captured.append(paths["posterior"].copy())
-                return paths
-
-            with patch.object(qft_alarm_module, "simulate_paths", side_effect=record):
-                qft_alarm_module.run_qft_alarm_comparison(
-                    attempts=5, trials=16, block_qubits=2,
-                    intercept_probability=0.3, coalition_sizes=(1,),
-                    random_look_range=(2, 2), seed=19,
-                    readout_errors=readout_errors,
-                )
-            self.assertEqual(len(captured), 1)
-            return captured[0]
-
-        for capture in (study_posterior, alarm_posterior):
-            np.testing.assert_array_equal(
-                capture((0.0, 0.0)), capture((0.2, 0.3)),
-            )
+            with self.subTest(runner=runner.__name__), patch.object(
+                module, "simulate_paths", side_effect=record,
+            ):
+                for readout_errors in ((0.0, 0.0), (0.2, 0.3)):
+                    runner(
+                        attempts=5, trials=16, block_qubits=2,
+                        intercept_probability=0.3, seed=seed,
+                        readout_errors=readout_errors, **extra,
+                    )
+            self.assertEqual(len(captured), 2)
+            np.testing.assert_array_equal(*captured)
 
     def test_interim_alarm_reset_uses_only_checks_from_the_new_window(self):
         totals = np.array([[2, 5, 5, 5], [0, 0, 0, 6], [0, 5, 9, 14], [0, 0, 0, 0]])
@@ -669,8 +647,9 @@ class QFTStudyTests(unittest.TestCase):
             np.testing.assert_array_equal(summary["trials"], 8)
             np.testing.assert_allclose(summary["correct_recovery_rate"], 0.0)
             np.testing.assert_allclose(summary["incorrect_recovery_rate"], 0.0)
-            for column in ("bit_1", "bit_2", "bit_3", "bit_4"):
-                np.testing.assert_allclose(curves[column], 0.5)
+            np.testing.assert_allclose(
+                curves[["bit_1", "bit_2", "bit_3", "bit_4"]], 0.5,
+            )
 
 
 if __name__ == "__main__":

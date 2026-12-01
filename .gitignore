@@ -5,6 +5,3 @@ __pycache__/
 .ipynb_checkpoints/
 apikey.json
 homework/
-qft_factorial_checkpoint.json
-qft_factorial_checkpoint.json.tmp
-qft_factorial_results.csv.tmp

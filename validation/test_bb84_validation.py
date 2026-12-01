@@ -35,37 +35,30 @@ class BB84ValidationTests(unittest.TestCase):
         results = run_terminal(config)
         self.assertEqual(set(results["target_false_alarm"]), {0.075})
         self.assertIn("target_false_alarm", summarize_calibration(results))
-        figure, table = plot_alarm_curves(
-            results, config, profile="2% mean, higher X",
-            calibration_size=10, fit=1, eve_p_z=0.5,
-            power_reference=None,
-        )
+
+        def plot(frame=results, active_config=config, profile="Erven reference", **kwargs):
+            return plot_alarm_curves(
+                frame, active_config, profile=profile,
+                calibration_size=10, fit=1, eve_p_z=0.5, **kwargs,
+            )
+
+        figure, table = plot(profile="2% mean, higher X", power_reference=None)
         self.addCleanup(plt.close, figure)
         self.assertEqual(table.attrs.get("noise_profile"), "Erven reference")
         self.assertIn("7.5% null target", figure.axes[0].get_legend_handles_labels()[1])
         with self.assertRaisesRegex(ValueError, "different false-alarm targets"):
-            plot_alarm_curves(
-                results, replace(config, target_false_alarm=0.05),
-                profile="Erven reference", calibration_size=10,
-                fit=1, eve_p_z=0.5,
-            )
+            plot(active_config=replace(config, target_false_alarm=0.05))
         selected_index = results.index[
             results["calibration_trials_per_state"].eq(10)
         ][0]
         incomplete = results.copy()
         incomplete.loc[selected_index, "target_false_alarm"] = np.nan
         with self.assertRaisesRegex(ValueError, "missing false-alarm targets"):
-            plot_alarm_curves(
-                incomplete, config, profile="Erven reference",
-                calibration_size=10, fit=1, eve_p_z=0.5,
-            )
+            plot(incomplete)
         mixed = results.copy()
         mixed.loc[selected_index, "target_false_alarm"] = 0.20
         with self.assertRaisesRegex(ValueError, "mixed false-alarm targets"):
-            plot_alarm_curves(
-                mixed, config, profile="Erven reference",
-                calibration_size=10, fit=1, eve_p_z=0.5,
-            )
+            plot(mixed)
 
     def test_measurement_probabilities(self):
         table = measurement_probabilities()

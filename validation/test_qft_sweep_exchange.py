@@ -82,18 +82,11 @@ class QFTSweepExchangeTests(unittest.TestCase):
                     paths["check_error_increments"].reshape(shape).sum(axis=-1),
                     paths["check_errors"],
                 )
-                np.testing.assert_allclose(
-                    paths["joint_score_increments"].reshape(shape).sum(axis=-1),
-                    paths["joint_score"],
-                    atol=1e-14,
-                    rtol=0,
-                )
-                np.testing.assert_allclose(
-                    paths["prepared_state_score_increments"].reshape(shape).sum(axis=-1),
-                    paths["prepared_state_score"],
-                    atol=1e-14,
-                    rtol=0,
-                )
+                for score in ("joint_score", "prepared_state_score"):
+                    np.testing.assert_allclose(
+                        paths[f"{score}_increments"].reshape(shape).sum(axis=-1),
+                        paths[score], atol=1e-14, rtol=0,
+                    )
 
     def test_paired_modes_match_independent_twins_without_changing_eve(self):
         settings = dict(
@@ -110,28 +103,24 @@ class QFTSweepExchangeTests(unittest.TestCase):
             redraw_probability=0.1,
             include_bit_posterior=False,
         )
+        endpoints = {
+            "Ideal": ((0.0, 0.0), 401),
+            "Informed": ((0.2, 0.3), 402),
+        }
         paired = simulate_paired_paths(
             np.random.default_rng(301),
-            endpoint_modes={"Ideal": (0.0, 0.0), "Informed": (0.2, 0.3)},
-            endpoint_rngs={
-                "Ideal": np.random.default_rng(401),
-                "Informed": np.random.default_rng(402),
-            },
+            endpoint_modes={name: values[0] for name, values in endpoints.items()},
+            endpoint_rngs={name: np.random.default_rng(values[1])
+                           for name, values in endpoints.items()},
             **settings,
         )
         twins = {
-            "Ideal": simulate_paths(
+            name: simulate_paths(
                 np.random.default_rng(301),
-                readout_errors=(0.0, 0.0),
-                endpoint_rng=np.random.default_rng(401),
+                readout_errors=readout, endpoint_rng=np.random.default_rng(seed),
                 **settings,
-            ),
-            "Informed": simulate_paths(
-                np.random.default_rng(301),
-                readout_errors=(0.2, 0.3),
-                endpoint_rng=np.random.default_rng(402),
-                **settings,
-            ),
+            )
+            for name, (readout, seed) in endpoints.items()
         }
         self.assertIs(paired["Ideal"]["posterior"], paired["Informed"]["posterior"])
         for name in paired:

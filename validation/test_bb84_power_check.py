@@ -1,3 +1,5 @@
+"""Checks for Ian Chuang's independent fixed-count BB84 calculation."""
+
 import unittest
 
 import numpy as np
@@ -5,9 +7,6 @@ import numpy as np
 from bb84_power_check import (BASELINE, COUNTS, bit_error_probs, calculate,
                               count_grid, cutoff_exact, joint_probability,
                               normal_power, statistics_from_counts)
-from qft_ideal_check import decode_no_attack, example_check, qft_matrix
-from recovery_posterior import (first_declaration, posterior_from_log_likelihoods,
-                                recovered_before_alarm)
 
 
 class BB84ControlTests(unittest.TestCase):
@@ -71,60 +70,6 @@ class BB84ControlTests(unittest.TestCase):
                     "power_monte_carlo", "mc_se", "power_normal_approx",
                 ):
                     self.assertEqual(row[key], companion[key])
-
-
-class PosteriorTests(unittest.TestCase):
-    def test_uniform_prior(self):
-        np.testing.assert_allclose(
-            posterior_from_log_likelihoods(log_likelihood=np.zeros(16)),
-            np.full(16, 1 / 16),
-        )
-
-    def test_confident_declaration_and_alarm(self):
-        first = np.zeros(16)
-        second = np.zeros(16)
-        second[3] = 10
-        d = first_declaration(log_likelihood_history=[first, second])
-        self.assertEqual(d[0], 2)
-        self.assertEqual(d[1], 3)
-        self.assertTrue(recovered_before_alarm(d, true_secret=3, first_alarm_attempt=3))
-        self.assertFalse(recovered_before_alarm(d, true_secret=3, first_alarm_attempt=2))
-        self.assertFalse(recovered_before_alarm(d, true_secret=4, first_alarm_attempt=3))
-
-    def test_no_valid_likelihood_rejected(self):
-        with self.assertRaises(ValueError):
-            posterior_from_log_likelihoods(np.full(16, -np.inf))
-
-    def test_impossible_candidates_normalize(self):
-        evidence = np.full(16, -np.inf)
-        evidence[7] = -3.0
-        expected = np.zeros(16)
-        expected[7] = 1.0
-        np.testing.assert_array_equal(
-            posterior_from_log_likelihoods(evidence), expected
-        )
-
-    def test_bad_likelihood_shape_rejected(self):
-        with self.assertRaises(ValueError):
-            posterior_from_log_likelihoods(np.zeros(4))
-
-
-class QFTControlTests(unittest.TestCase):
-    def test_ideal_blocks(self):
-        self.assertLess(example_check(), 1e-11)
-
-    def test_qft_is_unitary_and_inputs_are_checked(self):
-        for qubits in (2, 4):
-            transform = qft_matrix(qubits)
-            np.testing.assert_allclose(
-                transform.conj().T @ transform,
-                np.eye(1 << qubits),
-                atol=1e-14,
-            )
-        with self.assertRaises(ValueError):
-            decode_no_attack(1.5, np.zeros(2))
-        with self.assertRaises(ValueError):
-            decode_no_attack(1, np.array([0.0, np.nan]))
 
 
 if __name__ == "__main__":

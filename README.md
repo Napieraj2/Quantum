@@ -2,7 +2,7 @@
 
 ECSE 6969 final project · Andrew Napieraj and Ian Chuang
 
-[Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [Earlier QFT studies](#earlier-qft-studies) · [BB84 proposal results](#proposal-setting-results) · [Validation](#validation)
+[Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [Earlier QFT studies](#earlier-qft-studies) · [BB84 proposal results](#proposal-setting-results) · [Validation](#validation) · [Future work](#future-work)
 
 ## Run All
 
@@ -26,6 +26,8 @@ Open a notebook, edit the first code cell if needed, and choose **Run All**. The
 ## Study scope
 
 BB84 and QFT start with the Erven reference noise rates. The BB84 notebook offers a broader sweep in its first cell. The QFT notebook starts with two Eves using different basis biases and compares pooled errors, the joint check-pattern score, and prepared-state check errors on the same trials. It uses the published two-pass circuit and the proposal's repeated four-bit secret. [Paired sweep and figures](#paired-qft-readout-sweep) · [Proposal deliverable status](validation/MODEL_NOTES.md#proposal-deliverables) · [Script and result inventory](validation/SCRIPT_REVIEW.md) · [Information bounds](validation/MODEL_NOTES.md#first-bounds-on-eves-information)
+
+The BB84 and QFT simulations use a fixed noise profile within each setting. Sweeps compare different profiles across settings. [Noise model and limitation](validation/MODEL_NOTES.md#fixed-channel-noise-profiles)
 
 The block-size comparison covers 1, 2, 4, 8, and 16 qubits per block. All five settings carry the same four-bit secret. The 16-qubit block uses twelve hidden checks per attempt, compared with four checks at the other sizes. [Comparison plot](results/qft_block_sizes/comparison.png) · [Counts and settings](results/qft_block_sizes/comparison.csv)
 
@@ -214,6 +216,14 @@ transmitted rounds per interception fraction and a fixed seed. See the
 [script review](validation/SCRIPT_REVIEW.md) for the source and artifact
 inventory. Notebook runs display the study figures.
 
-## Archive
+Run `python validation/bb84_power_check.py` to regenerate Ian Chuang's
+fixed-count BB84 power control using known error rates and exact binomial
+probabilities. [Method and results](validation/MODEL_NOTES.md#exact-bb84-power-check)
 
-The original 1,210-setting GPU pilot, its saved results and checkpoint workflow, and the 500-attempt Bob-only drift demo are in the archive. [QFT pilot and run instructions](archive/qft_pilot/README.md)
+## Future work
+
+The 500-attempt channel-drift demo compares a fixed baseline with one updated
+after each decision. It studies Bob's alarm behavior under time-correlated
+noise, with and without interception. Run it from the repository root with
+`python -m future_work.qft_channel_drift`. Add `--plot` to display the alarm
+curves. [Channel-drift demo](future_work/qft_channel_drift.py) · [Research directions](validation/MODEL_NOTES.md#qft-research-direction)

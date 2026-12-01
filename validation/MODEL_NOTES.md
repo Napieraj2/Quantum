@@ -112,6 +112,19 @@ At 16 qubits the simulator samples the decoded word one bit at a time using the 
 
 The earlier block-size comparison uses 4,096 trials per batch for each size, a cap of 100 attempts, and alarm decisions at attempts 25, 50, and 100. Bob discards the key on any alarm. Four Eves each intercept with probability 2.5% per qubit per leg and choose Z with probability 0.1 on fresh basis draws. The noise rates are `(q_z, q_x) = (0.038, 0.002)` and the seed is `20261122`. The plot shows 95% Wilson intervals. The CSV records check and payload counts and exposure among accepted keys. [Comparison plot](../results/qft_block_sizes/comparison.png) · [Counts and settings](../results/qft_block_sizes/comparison.csv)
 
+## QFT acceptance by secret
+
+One proposal confirmation balances 640 attacked sessions per secret, for 10,240
+sessions in total. It uses two-qubit blocks, 100 attempts, four Eves with 2.5%
+interception each, Eve's Z probability of 0.1, fresh basis draws, and link rates
+`(q_z, q_x) = (0.038, 0.002)`. Bob checks at attempts 25, 50, and 100 and rejects
+on alarm. The prepared-state detector's observed accepted counts range from
+74 to 119 per secret with ideal readout and from 40 to 85 with Fez-informed
+readout. A Pearson test across the 16 secrets suggests acceptance varies with
+the secret in this setting (ideal readout `p ≈ 0.0011`, Fez-informed
+`p ≈ 8.9 × 10⁻⁷`). This is an exploratory result at a fixed link setting and
+calibration size of 10,000. [Counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
+
 ## First bounds on Eve's information
 
 Let $K$ be the uniform four-bit key and $T_t$ Eve's transcript through attempt $t$. The transcript contains her modeled measurements and the disclosed checks. Bob's private phases and alarm decisions are outside this transcript. For Eve's posterior $p_t$, the information gained in bits is $I(K;T_t)=4-\mathbb{E}[H(p_t)]$. The average over simulated trials estimates this quantity. We can also bound it directly from the modeled records.

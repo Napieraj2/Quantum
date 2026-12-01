@@ -23,7 +23,7 @@ Open a notebook, edit the first code cell if needed, and choose **Run All**. The
 
 ## Study scope
 
-BB84 and QFT start with the Erven reference noise rates. The BB84 notebook offers a broader sweep in its first cell. The QFT notebook starts with two Eves using different basis biases and compares pooled errors, the joint check-pattern score, and prepared-state check errors on the same trials. It uses the published two-pass circuit and the proposal's repeated four-bit secret. The saved proposal grid covers the pooled and joint scores. [Proposal deliverable status](validation/MODEL_NOTES.md#proposal-deliverables) · [Script and result inventory](validation/SCRIPT_REVIEW.md) · [Information bounds](validation/MODEL_NOTES.md#first-bounds-on-eves-information)
+BB84 and QFT start with the Erven reference noise rates. The BB84 notebook offers a broader sweep in its first cell. The QFT notebook starts with two Eves using different basis biases and compares pooled errors, the joint check-pattern score, and prepared-state check errors on the same trials. It uses the published two-pass circuit and the proposal's repeated four-bit secret. [Paired sweep and figures](#paired-qft-readout-sweep) · [Proposal deliverable status](validation/MODEL_NOTES.md#proposal-deliverables) · [Script and result inventory](validation/SCRIPT_REVIEW.md) · [Information bounds](validation/MODEL_NOTES.md#first-bounds-on-eves-information)
 
 The block-size comparison covers 1, 2, 4, 8, and 16 qubits per block. All five settings carry the same four-bit secret. The 16-qubit block uses twelve hidden checks per attempt, compared with four checks at the other sizes. [Comparison plot](results/qft_block_sizes/comparison.png) · [Counts and settings](results/qft_block_sizes/comparison.csv)
 
@@ -41,6 +41,56 @@ The saved `ibm_fez` run measured 100 wrong outcomes in 8,192 shots for prepared 
 | 4 qubits | 5,681 / 65,536 (8.67%) | 36,251 / 65,536 (55.31%) |
 
 The decoder rates include state preparation, the compiled inverse QFT, and readout. The compiled two-qubit operation was CZ at both sizes. [Hardware decoder counts](results/qft_decoder_hardware.json)
+
+## Paired QFT readout sweep
+
+The sweep uses **1,251 attack settings** and **1,317,888 matched sessions per readout model**. Each setting tests all 16 four-bit secrets equally. The proposal grid uses 2- and 4-qubit blocks, 1–4 Eves, 0.5–2.5% interception per Eve per qubit per leg, and ten link noise profiles. Extensions reach 16 Eves, 5% interception, 500 attempts, and 16 qubits per block. Each session reuses the same value with fresh hidden checks and private phases. [Exact settings and run provenance](results/qft_readout_sweep/manifest.json)
+
+Both readout models share the link noise, interception records, and Eve's declaration. The Fez-informed model applies the saved qubit-0 assignment probabilities independently to Bob's decoded bits. Bob's three detectors are fitted separately in each mode to target a 5% chance of any noise-only alarm, with randomized decisions at exact cutoff ties. The sweep submitted **zero hardware jobs**. The separate decoder benchmark above uses the saved Aer and Fez measurements.
+
+### Readout changes the detector comparison
+
+![Proposal recovery counts and held-out false alarms for pooled, joint, and prepared-state checks under both readout models.](results/qft_readout_sweep/proposal_recovery_readout.png)
+
+At 100 attempts, Fez-informed readout changed recoveries before Bob's alarm from **68 to 86** for pooled errors, **59 to 91** for joint-check surprisal, and **144 to 113** for prepared-state checks, out of **1,105,920** attacked sessions per detector and mode. With pooled checks, final key agreement fell from **67.8% to 63.5%** and Bob's alarm rate fell from **44.5% to 38.8%**. Acceptance rose from **36.9% to 39.0%**. The held-out pooled false-alarm rates were **4.97%** and **5.12%**. The default two-Eve mixed-basis confirmation recorded **0/10,240** recoveries before alarm in each mode for all three detectors.
+
+### Later checks give Eve more time
+
+![X-only recovery and exposed acceptance by coalition size and interception rate, with recovery across four attempt caps and decision schedules.](results/qft_readout_sweep/x_only_stress_windows.png)
+
+With **16 X-only Eves at 2.5% each** and a 200-attempt cap, the first decision at attempt **20** gave **1,656/10,240** ideal-readout recoveries before alarm. Moving Bob's first decision to attempt **199** raised that to **10,198/10,240**. The Fez-informed results were **1,884/10,240** and **10,198/10,240**, respectively. The exposure heatmap separately counts recoveries for keys Bob actually accepted.
+
+### Clearing an alarm lets more exposed keys pass
+
+![Exposed keys per attacked trial, exposure among accepted keys, overall acceptance, and paired switches for reject and reset policies.](results/qft_readout_sweep/assignment_policy_tradeoff.png)
+
+For the same 16-Eve setting with decisions at attempts 50, 100, and 200, clearing early alarms reduced Fez-informed rejection of noise-only sessions from **4.88% to 1.37%**. Exposed acceptances rose from **655 to 6,500 per 10,240 attacked sessions**. Bob accepted 660 and 6,527 keys under the two policies, respectively. The comparable ideal-readout exposure counts were **462** and **6,935**. The readout model increased exposure under strict rejection and decreased it under reset in this setting.
+
+### Block width and the repeated four-bit value
+
+![Recovery and acceptance at block widths from one to sixteen qubits, with per-secret counts for all sixteen four-bit patterns.](results/qft_readout_sweep/block_secret_structure.png)
+
+The 16-qubit block carries **12 hidden checks per attempt**, compared with four at the other widths. In that width comparison, pooled checks accepted **19/1,024** sessions with ideal readout and **23/1,024** with Fez-informed readout. The lower panels use **640 sessions per secret** from the separate two-qubit proposal confirmation. For its Fez-informed prepared-state score, recovery counts ranged from **7 to 19** across the 16 values.
+
+<details>
+<summary>Run settings and reproduction</summary>
+
+Bob wins ties with Eve's 99%-confidence declaration. On shorter proposal check budgets, Bob scores the retained checks from the decoded blocks and Eve updates after a complete attempt. The chain encounters Eves in configured order on both legs. At a redraw probability of 0.1, each block completes both legs before the next block and each passing signal can trigger a redraw, including misses. For full sessions, Bob accepts only if his final key agrees with Alice's and the alarm policy allows it.
+
+The `screen` rows contain 1,024 attacked sessions per setting. The `combined` rows for four prespecified settings use the screening trials plus 9,216 more from an independent seed. Bob's cutoffs were fitted using 1,000 and 10,000 noise-only sessions for the proposal grid and 4,096 for the extensions. Each calibration group uses a separate 4,096-session holdout shared by the attack settings in that group. Holdout counts repeat across those settings in the CSV. [Counts by setting and readout mode](results/qft_readout_sweep/summary.csv.gz) · [Paired outcome counts](results/qft_readout_sweep/paired.csv.gz) · [Counts by four-bit secret](results/qft_readout_sweep/by_secret.csv.gz)
+
+```sh
+python scripts/plot_qft_sweep.py
+```
+
+To regenerate the data locally, start with the timing pilot and keep the same work directory for the sweep. The runner saves completed settings so it can resume.
+
+```sh
+python -m quantum_study.qft_sweep --pilot --work-dir ../qft-readout-work
+python -m quantum_study.qft_sweep --work-dir ../qft-readout-work
+```
+
+</details>
 
 ## QFT alarm-response results
 

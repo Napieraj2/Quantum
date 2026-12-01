@@ -79,6 +79,50 @@ def _intercept_leg(states, rng, rate, eve_z_probabilities, keep_first):
     return records
 
 
+def _init_basis_state(rng, trials, eve_z_probabilities):
+    """Draw each persistent Eve basis from its stationary distribution."""
+    p_z = np.asarray(eve_z_probabilities, dtype=float)
+    return (rng.random((trials, len(p_z))) >= p_z).astype(np.int8)
+
+
+def _intercept_leg_sticky(
+    states, rng, rate, eve_z_probabilities, redraw_probability,
+    basis_state, keep_first,
+):
+    """Apply one chronological leg while carrying Eve bases between signals."""
+    trials, signals, _ = states.shape
+    records = np.full((trials, signals), -1, dtype=np.int8)
+    for signal in range(signals):
+        for eve, p_z in enumerate(eve_z_probabilities):
+            hit = rng.random(trials) < rate
+            if hit.any():
+                basis = basis_state[hit, eve]
+                measured = states[hit, signal]
+                p_zero = np.where(
+                    basis == 1,
+                    abs(measured.sum(axis=1))**2 / 2,
+                    abs(measured[:, 0])**2,
+                ).clip(0.0, 1.0)
+                outcome = rng.random(hit.sum()) >= p_zero
+                codes = (2 * basis + outcome).astype(np.int8)
+                states[hit, signal] = _EIGENSTATES[codes]
+                if keep_first:
+                    current = records[hit, signal]
+                    records[hit, signal] = np.where(
+                        current == -1, codes, current,
+                    )
+                else:
+                    records[hit, signal] = codes
+
+            # Proposal §2 redraws after each passing signal, including a skip.
+            redraw = rng.random(trials) < redraw_probability
+            if redraw.any():
+                basis_state[redraw, eve] = (
+                    rng.random(redraw.sum()) >= p_z
+                ).astype(np.int8)
+    return records
+
+
 # Periodic expansion of the Fourier projection in Papadopoulos and Linvill, §4.1, Eq. (3).
 def _null_decoding_probabilities_8(coherence, rotations):
     """Expand the periodic local factors without an outcome×qubit tensor."""
@@ -303,17 +347,39 @@ def _prepared_state_score(null, candidate_checks, values, mismatches):
     return _weighted_check_errors(rates, mismatches)
 
 
-def _weighted_check_errors(rates, mismatches):
+def _weighted_check_error_increments(rates, mismatches):
+    """Return the prepared-state contribution of each retained check."""
     rates = rates.clip(0.0, 1.0)
     variable = (rates > 1 - _NEAR_ONE) & (rates < _NEAR_ONE)
     weights = np.divide(
         1 - 2 * rates, rates * (1 - rates),
         out=np.zeros_like(rates), where=variable,
     )
-    score = ((mismatches - rates) * weights).sum(axis=(1, 2))
+    increments = (mismatches - rates) * weights
     impossible = ~variable & (mismatches != (rates >= 0.5))
-    score[impossible.any(axis=(1, 2))] = np.inf
-    return score
+    increments[impossible] = np.inf
+    return increments
+
+
+def _weighted_check_errors(rates, mismatches):
+    return _weighted_check_error_increments(rates, mismatches).sum(axis=(1, 2))
+
+
+def _joint_check_increments(null, candidate_checks, observed):
+    """Split a block's joint surprisal into chronological prefix increments."""
+    prefix_match = np.ones(null.shape, dtype=bool)
+    previous = np.zeros(null.shape[:-1])
+    increments = np.empty(observed.shape, dtype=float)
+    for index in range(observed.shape[-1]):
+        prefix_match &= (
+            candidate_checks[..., index] == observed[..., None, index]
+        )
+        probability = (null * prefix_match).sum(axis=-1)
+        probability[probability >= _NEAR_ONE] = 1.0
+        score = -np.log(np.maximum(probability, _TINY))
+        increments[..., index] = score - previous
+        previous = score
+    return increments
 
 
 # Project derivation for proposal §2's pooled Eve records. The full-density
@@ -356,25 +422,40 @@ def _eve_biases(probabilities):
 
 
 # Combine Papadopoulos and Linvill's §4.1 circuit with proposal §2's repeated-secret model.
-def simulate_paths(
-    rng, *, trials, qubits, q_z, q_x, attempts,
+def _simulate_paths(
+    rng, *, trials, qubits, q_z, q_x, attempts, endpoint_modes, endpoint_rngs,
     intercept_probability=0.0, eve_z_probabilities=(), include_posterior=True,
-    include_prepared_state=False, readout_errors=(0.0, 0.0),
+    include_prepared_state=False, include_check_increments=False,
+    balanced_secrets=False, redraw_probability=1.0, include_bit_posterior=True,
 ):
-    """Sample exchanges through the cap, with interception ending at Eve's declaration.
-
-    Stopping interception and confirming the final decoded key are policies
-    introduced for this experiment.
-    Readout errors are Bob's assignment probabilities (P(1|0), P(0|1)).
-    """
     _validate_path_settings(trials, attempts, qubits, intercept_probability)
     if not (q_z >= 0 and q_x >= 0 and q_z + q_x <= 1):
         raise ValueError("q_z and q_x must be nonnegative and sum to at most one")
-    readout_errors = np.asarray(readout_errors, dtype=float)
-    if readout_errors.shape != (2,) or not np.all((0 <= readout_errors) & (readout_errors <= 1)):
-        raise ValueError("readout_errors must contain P(1|0) and P(0|1) in [0, 1]")
-    has_readout_errors = readout_errors.any()
+    if include_check_increments and qubits not in (2, 4):
+        raise ValueError("per-check increments support proposal block sizes 2 and 4")
     eve_z_probabilities = _eve_biases(eve_z_probabilities)
+    if type(balanced_secrets) is not bool:
+        raise ValueError("balanced_secrets must be true or false")
+    if balanced_secrets and trials % 16:
+        raise ValueError("balanced secrets require trials to be divisible by 16")
+    redraw = np.asarray(redraw_probability, dtype=float)
+    if redraw.ndim != 0 or not 0 <= float(redraw) <= 1:
+        raise ValueError("redraw_probability must be a probability scalar")
+    redraw_probability = float(redraw)
+
+    endpoint_modes = dict(endpoint_modes)
+    endpoint_rngs = dict(endpoint_rngs)
+    if not endpoint_modes or endpoint_modes.keys() != endpoint_rngs.keys():
+        raise ValueError("endpoint_modes and endpoint_rngs must have the same nonempty names")
+    readout_by_mode, has_readout_by_mode = {}, {}
+    for name, errors in endpoint_modes.items():
+        errors = np.asarray(errors, dtype=float)
+        if errors.shape != (2,) or not np.all((0 <= errors) & (errors <= 1)):
+            raise ValueError(
+                f"endpoint mode {name!r} must contain P(1|0) and P(0|1) in [0, 1]"
+            )
+        readout_by_mode[name] = errors
+        has_readout_by_mode[name] = bool(errors.any())
 
     # Proposal §2 uses the same secret in each attempt and fresh checks in each block.
     single_qubit = qubits == 1
@@ -392,16 +473,48 @@ def simulate_paths(
     weights = 2 ** np.arange(qubits - 1, -1, -1)
     payload_weights = 2 ** np.arange(width - 1, -1, -1)
     payload_index = secret_bits.reshape(16, payload_blocks, width) @ payload_weights
-    secret = rng.integers(16, size=trials)
+    if balanced_secrets:
+        secret = np.repeat(np.arange(16), trials // 16)
+        rng.shuffle(secret)
+    else:
+        secret = rng.integers(16, size=trials)
     interception_rates = np.full(trials, intercept_probability, dtype=float)
     log_posterior = np.full((trials, 16), -np.log(16))
     if include_posterior:
         posterior = np.empty((trials, attempts, 16))
-    errors = np.empty((trials, attempts), dtype=int)
-    scores = np.empty((trials, attempts))
+    errors = {
+        name: np.empty((trials, attempts), dtype=int)
+        for name in endpoint_modes
+    }
+    scores = {
+        name: np.empty((trials, attempts))
+        for name in endpoint_modes
+    }
     if include_prepared_state:
-        prepared_state_scores = np.empty_like(scores)
+        prepared_state_scores = {
+            name: np.empty((trials, attempts))
+            for name in endpoint_modes
+        }
+    if include_check_increments:
+        retained_checks = attempts * checks_per_attempt
+        check_error_increments = {
+            name: np.empty((trials, retained_checks), dtype=np.int8)
+            for name in endpoint_modes
+        }
+        joint_score_increments = {
+            name: np.empty((trials, retained_checks))
+            for name in endpoint_modes
+        }
+        if include_prepared_state:
+            prepared_state_increments = {
+                name: np.empty((trials, retained_checks))
+                for name in endpoint_modes
+            }
     signal_shape = (trials, blocks, qubits)
+    basis_state = None
+    if redraw_probability != 1.0:
+        basis_state = _init_basis_state(rng, trials, eve_z_probabilities)
+    last_decoded = {}
 
     for attempt in range(attempts):
         # Hide the check positions until after measurement as in Papadopoulos
@@ -430,18 +543,40 @@ def simulate_paths(
         # Proposal §2 adds channel noise and the Eve chain on both legs.
         phases = np.exp(1j * rng.uniform(0, 2 * np.pi, size=signal_shape))
         states = np.stack((np.ones_like(phases), phases), axis=-1) / np.sqrt(2)
-        _sample_paulis(states, rng, q_z, q_x)
-        forward = _intercept_leg(
-            states, rng, interception_rates[:, None, None], eve_z_probabilities,
-            keep_first=False,
-        )
-        states[..., 1] *= rotations[message]
-        _sample_paulis(states, rng, q_z, q_x)
-        returned = _intercept_leg(
-            states, rng, interception_rates[:, None, None], eve_z_probabilities,
-            keep_first=True,
-        )
-        states[..., 1] *= phases.conj()
+        if redraw_probability == 1.0:
+            # Preserve the original vectorized RNG order and seeded outputs.
+            _sample_paulis(states, rng, q_z, q_x)
+            forward = _intercept_leg(
+                states, rng, interception_rates[:, None, None],
+                eve_z_probabilities, keep_first=False,
+            )
+            states[..., 1] *= rotations[message]
+            _sample_paulis(states, rng, q_z, q_x)
+            returned = _intercept_leg(
+                states, rng, interception_rates[:, None, None],
+                eve_z_probabilities, keep_first=True,
+            )
+            states[..., 1] *= phases.conj()
+        else:
+            # Basis memory follows physical block order across both legs.
+            forward = np.empty(signal_shape, dtype=np.int8)
+            returned = np.empty(signal_shape, dtype=np.int8)
+            for block in range(blocks):
+                block_states = states[:, block]
+                _sample_paulis(block_states, rng, q_z, q_x)
+                forward[:, block] = _intercept_leg_sticky(
+                    block_states, rng, interception_rates,
+                    eve_z_probabilities, redraw_probability, basis_state,
+                    keep_first=False,
+                )
+                block_states[..., 1] *= rotations[message[:, block]]
+                _sample_paulis(block_states, rng, q_z, q_x)
+                returned[:, block] = _intercept_leg_sticky(
+                    block_states, rng, interception_rates,
+                    eve_z_probabilities, redraw_probability, basis_state,
+                    keep_first=True,
+                )
+                block_states[..., 1] *= phases[:, block].conj()
 
         # Sample the inverse-QFT measurement in Papadopoulos and Linvill, Eq. (3).
         if wide_block:
@@ -453,53 +588,106 @@ def simulate_paths(
             cumulative /= cumulative[..., -1:]
             outcomes = (rng.random((trials, blocks, 1)) > cumulative).sum(axis=-1)
         decoded_blocks = block_bits[outcomes]
-        if has_readout_errors:
-            # The baseline describes Bob's reported bits after Eve's measurements.
-            decoded_blocks ^= rng.random(decoded_blocks.shape) < readout_errors[decoded_blocks]
-        observed = np.take_along_axis(decoded_blocks, checks, axis=check_axis)
-        mismatches = observed != values
-        errors[:, attempt] = mismatches.sum(axis=(1, 2))
 
-        # Proposal §2 uses joint check-pattern likelihoods. The notebook adds
-        # their negative logs across blocks as Bob's score.
+        # The physical null is shared; only Bob's endpoint assignment branches.
         if wide_block:
             coherence = _null_coherence(phases, candidates, rotations, q_z, q_x)
-            if has_readout_errors:
-                likelihood = _fourier_readout_pattern_probability(
-                    coherence, observed, checks, readout_errors,
-                )
-            else:
-                # The encoded candidates and possible decoded words share the
-                # same payload positions, with different check values.
-                check_offset = ((observed - values) * weights[checks]).sum(axis=-1)
-                output_words = candidates + check_offset[..., None]
-                likelihood = _fourier_pattern_probability(coherence, rotations, output_words)
-            if include_prepared_state:
-                p_one = _fourier_bit_one_probabilities(coherence)
-                check_ones = np.take_along_axis(p_one, checks, axis=-1)
-                if has_readout_errors:
-                    p01, p10 = readout_errors
-                    check_ones = p01 + (1 - p01 - p10) * check_ones
-                rates = np.where(values != 0, 1 - check_ones, check_ones)
-                prepared_state_scores[:, attempt] = _weighted_check_errors(rates, mismatches)
         else:
             if single_qubit:
                 check_phases = np.take_along_axis(phases, checks, axis=1)
-                null = _null_decoding_probabilities(check_phases, values, rotations, q_z, q_x)
+                physical_null = _null_decoding_probabilities(
+                    check_phases, values, rotations, q_z, q_x,
+                )
                 candidate_checks = block_bits
             else:
-                null = _null_decoding_probabilities(phases, candidates, rotations, q_z, q_x)
-                candidate_checks = block_bits[:, checks].transpose(1, 2, 0, 3)
-            if has_readout_errors:
-                null = _readout_distribution(null, readout_errors)
-            same_pattern = (candidate_checks == observed[..., None, :]).all(axis=-1)
-            likelihood = (null * same_pattern).sum(axis=-1)
-            if include_prepared_state:
-                prepared_state_scores[:, attempt] = _prepared_state_score(
-                    null, candidate_checks, values, mismatches,
+                physical_null = _null_decoding_probabilities(
+                    phases, candidates, rotations, q_z, q_x,
                 )
-        likelihood[likelihood >= _NEAR_ONE] = 1.0
-        scores[:, attempt] = -np.log(np.maximum(likelihood, _TINY)).sum(axis=-1)
+                candidate_checks = block_bits[:, checks].transpose(1, 2, 0, 3)
+
+        for name, readout_errors in readout_by_mode.items():
+            reported = decoded_blocks
+            if has_readout_by_mode[name]:
+                reported = decoded_blocks.copy()
+                reported ^= (
+                    endpoint_rngs[name].random(reported.shape)
+                    < readout_errors[reported]
+                )
+            last_decoded[name] = reported
+            observed = np.take_along_axis(reported, checks, axis=check_axis)
+            mismatches = observed != values
+            errors[name][:, attempt] = mismatches.sum(axis=(1, 2))
+
+            # Proposal §2 uses the sum of each block's joint surprisal.
+            if wide_block:
+                if has_readout_by_mode[name]:
+                    likelihood = _fourier_readout_pattern_probability(
+                        coherence, observed, checks, readout_errors,
+                    )
+                else:
+                    check_offset = (
+                        (observed - values) * weights[checks]
+                    ).sum(axis=-1)
+                    output_words = candidates + check_offset[..., None]
+                    likelihood = _fourier_pattern_probability(
+                        coherence, rotations, output_words,
+                    )
+                if include_prepared_state:
+                    p_one = _fourier_bit_one_probabilities(coherence)
+                    check_ones = np.take_along_axis(p_one, checks, axis=-1)
+                    if has_readout_by_mode[name]:
+                        p01, p10 = readout_errors
+                        check_ones = p01 + (1 - p01 - p10) * check_ones
+                    rates = np.where(values != 0, 1 - check_ones, check_ones)
+                    prepared_state_scores[name][:, attempt] = (
+                        _weighted_check_errors(rates, mismatches)
+                    )
+            else:
+                null = physical_null
+                if has_readout_by_mode[name]:
+                    null = _readout_distribution(null, readout_errors)
+                same_pattern = (
+                    candidate_checks == observed[..., None, :]
+                ).all(axis=-1)
+                likelihood = (null * same_pattern).sum(axis=-1)
+                if include_check_increments:
+                    joint_increment = _joint_check_increments(
+                        null, candidate_checks, observed,
+                    )
+                if include_prepared_state:
+                    prepared_state_scores[name][:, attempt] = (
+                        _prepared_state_score(
+                            null, candidate_checks, values, mismatches,
+                        )
+                    )
+                    if include_check_increments:
+                        possible_errors = (
+                            candidate_checks != values[..., None, :]
+                        )
+                        rates = (
+                            null[..., None] * possible_errors
+                        ).sum(axis=-2)
+                        prepared_increment = _weighted_check_error_increments(
+                            rates, mismatches,
+                        )
+
+            likelihood[likelihood >= _NEAR_ONE] = 1.0
+            scores[name][:, attempt] = -np.log(
+                np.maximum(likelihood, _TINY)
+            ).sum(axis=-1)
+            if include_check_increments:
+                start = attempt * checks_per_attempt
+                stop = start + checks_per_attempt
+                check_error_increments[name][:, start:stop] = (
+                    mismatches.reshape(trials, checks_per_attempt)
+                )
+                joint_score_increments[name][:, start:stop] = (
+                    joint_increment.reshape(trials, checks_per_attempt)
+                )
+                if include_prepared_state:
+                    prepared_state_increments[name][:, start:stop] = (
+                        prepared_increment.reshape(trials, checks_per_attempt)
+                    )
 
         # Proposal §2 updates Eve's probabilities over the 16 secrets. The
         # project stops Eve's interception after she makes a guess.
@@ -527,21 +715,94 @@ def simulate_paths(
         if include_posterior:
             posterior[:, attempt] = np.exp(log_posterior)
 
-    # Extract the payload as in Papadopoulos and Linvill, §4.1, "Extraction."
-    # The notebook compares Bob's final decoded key with Alice's as a project policy.
-    final_key = np.take_along_axis(decoded_blocks, payload, axis=check_axis).reshape(trials, 4)
-    final_key_agrees = (final_key == secret_bits[secret]).all(axis=1)
+    # Package each endpoint mode while sharing Eve's common posterior arrays.
+    mode_paths = {}
+    bit_posterior = None
+    if include_posterior and include_bit_posterior:
+        bit_posterior = posterior @ secret_bits
+    for name in endpoint_modes:
+        final_key = np.take_along_axis(
+            last_decoded[name], payload, axis=check_axis,
+        ).reshape(trials, 4)
+        paths = {
+            "secret": secret,
+            "check_errors": errors[name],
+            "joint_score": scores[name],
+            "final_key_agrees": (
+                final_key == secret_bits[secret]
+            ).all(axis=1),
+        }
+        if include_prepared_state:
+            paths["prepared_state_score"] = prepared_state_scores[name]
+        if include_check_increments:
+            paths["check_error_increments"] = check_error_increments[name]
+            paths["joint_score_increments"] = joint_score_increments[name]
+            if include_prepared_state:
+                paths["prepared_state_score_increments"] = (
+                    prepared_state_increments[name]
+                )
+        if include_posterior:
+            paths["posterior"] = posterior
+            if include_bit_posterior:
+                paths["bit_posterior"] = bit_posterior
+        mode_paths[name] = paths
+    return mode_paths
 
-    # Project outputs for the detector comparison and bit-confidence plots.
-    paths = {
-        "secret": secret,
-        "check_errors": errors,
-        "joint_score": scores,
-        "final_key_agrees": final_key_agrees,
-    }
-    if include_prepared_state:
-        paths["prepared_state_score"] = prepared_state_scores
-    if include_posterior:
-        paths["posterior"] = posterior
-        paths["bit_posterior"] = posterior @ secret_bits
-    return paths
+
+def simulate_paths(
+    rng, *, trials, qubits, q_z, q_x, attempts,
+    intercept_probability=0.0, eve_z_probabilities=(), include_posterior=True,
+    include_prepared_state=False, readout_errors=(0.0, 0.0),
+    endpoint_rng=None, include_check_increments=False,
+    balanced_secrets=False, redraw_probability=1.0,
+    include_bit_posterior=True,
+):
+    """Sample one endpoint mode through the attempt cap.
+
+    Defaults retain the focused notebook's seeded behavior. Supply a separate
+    ``endpoint_rng`` to keep readout draws out of the physical/Eve RNG stream.
+    """
+    name = "_single"
+    modes = _simulate_paths(
+        rng, trials=trials, qubits=qubits, q_z=q_z, q_x=q_x,
+        attempts=attempts, intercept_probability=intercept_probability,
+        eve_z_probabilities=eve_z_probabilities,
+        include_posterior=include_posterior,
+        include_prepared_state=include_prepared_state,
+        include_check_increments=include_check_increments,
+        balanced_secrets=balanced_secrets,
+        redraw_probability=redraw_probability,
+        include_bit_posterior=include_bit_posterior,
+        endpoint_modes={name: readout_errors},
+        endpoint_rngs={name: rng if endpoint_rng is None else endpoint_rng},
+    )
+    return modes[name]
+
+
+def simulate_paired_paths(
+    rng, *, endpoint_modes, endpoint_rngs, trials, qubits, q_z, q_x,
+    attempts, intercept_probability=0.0, eve_z_probabilities=(),
+    include_posterior=True, include_prepared_state=False,
+    include_check_increments=False, balanced_secrets=False,
+    redraw_probability=1.0, include_bit_posterior=False,
+):
+    """Sample shared physics once and branch into named endpoint modes."""
+    endpoint_modes = dict(endpoint_modes)
+    endpoint_rngs = dict(endpoint_rngs)
+    if endpoint_modes.keys() != endpoint_rngs.keys() or not endpoint_modes:
+        raise ValueError("endpoint_modes and endpoint_rngs must have matching names")
+    rng_ids = [id(endpoint_rngs[name]) for name in endpoint_modes]
+    if id(rng) in rng_ids or len(rng_ids) != len(set(rng_ids)):
+        raise ValueError("physical and named endpoint RNGs must be independent")
+    return _simulate_paths(
+        rng, trials=trials, qubits=qubits, q_z=q_z, q_x=q_x,
+        attempts=attempts, intercept_probability=intercept_probability,
+        eve_z_probabilities=eve_z_probabilities,
+        include_posterior=include_posterior,
+        include_prepared_state=include_prepared_state,
+        include_check_increments=include_check_increments,
+        balanced_secrets=balanced_secrets,
+        redraw_probability=redraw_probability,
+        include_bit_posterior=include_bit_posterior,
+        endpoint_modes=endpoint_modes, endpoint_rngs=endpoint_rngs,
+    )

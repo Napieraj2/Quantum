@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""Plot the saved QFT readout sweep without running the simulator or a QPU."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import tempfile
+
+import numpy as np
+import pandas as pd
+
+os.environ.setdefault("MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "qft-mpl"))
+import matplotlib  # noqa: E402
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.colors import Normalize  # noqa: E402
+from matplotlib.ticker import PercentFormatter  # noqa: E402
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RESULTS = ROOT / "results" / "qft_readout_sweep"
+MAIN = "attempt_25_50_100"
+DETECTORS = (
+    "Pooled check errors", "Joint-check surprisal", "Prepared-state check errors",
+)
+SHORT = dict(zip(DETECTORS, ("Pooled errors", "Joint surprisal", "Prepared-state errors")))
+COLORS = dict(zip(DETECTORS, ("#176B87", "#BD501F", "#2F7556")))
+MODES = ("ideal", "hardware_informed")
+MODE_LABEL = {"ideal": "Ideal assignment", "hardware_informed": "Fez-informed assignment"}
+MODE_MARKER = {"ideal": "o", "hardware_informed": "s"}
+SCHEDULES = {
+    "attempt_25_50_100": "25%, 50%, 100%",
+    "attempt_10_50_90_100": "10%, 50%, 90%, 100%",
+    "attempt_last_two": "Last two attempts",
+    "attempt_random": "Random 2–4 decisions",
+}
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input-dir", type=Path, default=RESULTS)
+    parser.add_argument("--output-dir", type=Path, default=RESULTS)
+    return parser.parse_args()
+
+
+def load_tables(folder):
+    tables = {name: pd.read_csv(folder / f"{name}.csv.gz")
+              for name in ("summary", "paired", "by_secret")}
+    filters = {"block_qubits", "q_z", "q_x", "eve_count", "intercept_probability",
+               "eve_z_probabilities", "confirmation"}
+    required = {
+        "summary": {"study", "attempts", "fit_trials", "cohort", "mode", "detector",
+                    "schedule", "policy", "trials", "noise_trials", "noise_alarm_count",
+                    "correct_recovery", "accepted", "exposed"} | filters,
+        "paired": {"study", "attempts", "fit_trials", "cohort", "detector", "schedule",
+                   "policy", "trials", "correct_recovery_ideal_only",
+                   "correct_recovery_hardware_only", "accepted_ideal_only",
+                   "accepted_hardware_only", "exposed_ideal_only", "exposed_hardware_only"} | filters,
+        "by_secret": {"study", "attempts", "fit_trials", "cohort", "mode", "detector",
+                      "schedule", "policy", "secret", "trials", "correct_recovery",
+                      "accepted", "exposed"} | filters,
+    }
+    for name, frame in tables.items():
+        missing = required[name] - set(frame)
+        if missing:
+            raise ValueError(f"{name}.csv.gz missing columns: {sorted(missing)}")
+    return tables["summary"], tables["paired"], tables["by_secret"]
+
+
+def pick(frame, studies, attempts, fit, cohort, schedule=MAIN, policy="reject"):
+    studies = (studies,) if isinstance(studies, str) else studies
+    keep = (frame.study.isin(studies) & (frame.attempts == attempts)
+            & (frame.fit_trials == fit) & (frame.cohort == cohort))
+    if schedule is not None:
+        keep &= frame.schedule == schedule
+    if policy is not None:
+        keep &= frame.policy == policy
+    return frame.loc[keep].copy()
+
+
+def x_only(series):
+    return series.map(lambda value: np.allclose(json.loads(value), 0))
+
+
+def erven(frame):
+    return frame[np.isclose(frame.q_z, .002) & np.isclose(frame.q_x, .038)]
+
+
+def wilson(events, trials):
+    events, trials = np.asarray(events, float), np.asarray(trials, float)
+    p, z = events / trials, 1.959963984540054
+    center = (p + z * z / (2 * trials)) / (1 + z * z / trials)
+    radius = z * np.sqrt(p * (1 - p) / trials + z * z / (4 * trials**2)) / (1 + z*z/trials)
+    return (np.minimum(np.clip(center - radius, 0, 1), p),
+            np.maximum(np.clip(center + radius, 0, 1), p))
+
+
+def rates(frame, groups, event, denominator="trials"):
+    result = frame.groupby(groups, as_index=False).agg(
+        events=(event, "sum"), total=(denominator, "sum"), cells=(event, "size"),
+        nonzero=(event, lambda values: int((values > 0).sum())))
+    result["rate"] = result.events / result.total
+    result["lo"], result["hi"] = wilson(result.events, result.total)
+    return result
+
+
+def percent(axis, direction="y", maximum=.1):
+    decimals = 3 if maximum < .001 else 2 if maximum < .01 else 1 if maximum < .1 else 0
+    formatter = PercentFormatter(1, decimals=decimals)
+    (axis.yaxis if direction == "y" else axis.xaxis).set_major_formatter(formatter)
+
+
+def heatmap(axis, table, rows, columns, title, cmap, vmax):
+    indexed = table.set_index(["eve_count", "intercept_probability"])
+    data = np.full((len(rows), len(columns)), np.nan)
+    labels = np.empty(data.shape, object)
+    for i, k in enumerate(rows):
+        for j, f in enumerate(columns):
+            if (k, f) in indexed.index:
+                row = indexed.loc[(k, f)]
+                data[i, j] = row.rate
+                labels[i, j] = f"{row.rate:.2%}\n{int(row.events)}/{int(row.total)}"
+    image = axis.imshow(data, cmap=cmap, norm=Normalize(0, max(vmax, 1e-6)), aspect="auto")
+    midpoint = max(vmax, 1e-6) * .52
+    for (i, j), label in np.ndenumerate(labels):
+        if label:
+            axis.text(j, i, label, ha="center", va="center", fontsize=7,
+                      color="white" if data[i, j] < midpoint else "#17202A")
+    axis.set(xticks=range(len(columns)), yticks=range(len(rows)),
+             xticklabels=[f"{100*f:g}%" for f in columns], yticklabels=rows,
+             xlabel="Per-Eve interception probability", ylabel="Coalition size, K", title=title)
+    axis.grid(False)
+    return image
+
+
+def save(fig, folder, name):
+    fig.savefig(folder / name, dpi=180, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+
+
+def proposal_figure(summary, paired, out):
+    data = pick(summary, "proposal", 100, 10_000, "screen")
+    paired = pick(paired, "proposal", 100, 10_000, "screen")
+    if data.empty or paired.empty:
+        raise ValueError("proposal endpoint rows are missing")
+    table = rates(data, ["detector", "mode", "intercept_probability"], "correct_recovery")
+    pair = paired.groupby(["detector", "intercept_probability"], as_index=False).agg(
+        trials=("trials", "sum"), ideal=("correct_recovery_ideal_only", "sum"),
+        fez=("correct_recovery_hardware_only", "sum"))
+    pair["delta"] = (pair.fez - pair.ideal) / pair.trials
+    fs = sorted(table.intercept_probability.unique())
+    x = np.arange(len(fs))
+    fig = plt.figure(figsize=(11.5, 6.3), constrained_layout=True)
+    grid = fig.add_gridspec(2, 3, height_ratios=(1.45, 1))
+    tops = [fig.add_subplot(grid[0, i]) for i in range(3)]
+    paired_axis, false_axis = fig.add_subplot(grid[1, :2]), fig.add_subplot(grid[1, 2])
+    upper = table.hi.max()
+    for axis, detector in zip(tops, DETECTORS):
+        block = table[table.detector == detector]
+        for mode, offset, color in (("ideal", -.06, "#56616B"), ("hardware_informed", .06, "#176B87")):
+            rows = block[block["mode"] == mode].set_index("intercept_probability").reindex(fs)
+            y = rows.rate.to_numpy()
+            axis.errorbar(x + offset, y, yerr=[y-rows.lo, rows.hi-y], fmt=MODE_MARKER[mode],
+                          color=color, capsize=2, label=MODE_LABEL[mode])
+            for xx, yy, count in zip(x+offset, y, rows.events):
+                axis.annotate(f"{int(count)}", (xx, yy), xytext=(0, 5 if offset > 0 else 14),
+                              textcoords="offset points", ha="center", va="bottom", fontsize=7, color=color)
+        nz = [f"{('Ideal' if m == 'ideal' else 'Fez')} {int(block[block['mode']==m].nonzero.sum())}/"
+              f"{int(block[block['mode']==m].cells.sum())}" for m in MODES]
+        axis.set(xticks=x, xticklabels=[f"{100*f:g}%" for f in fs],
+                 xlabel="Per-Eve interception probability", ylim=(0, upper*1.25))
+        axis.set_title(f"{SHORT[detector]}\nSettings with recovery · {' · '.join(nz)}", fontsize=9.5)
+        percent(axis, maximum=upper)
+    tops[0].set_ylabel("Correct recovery / attacked trials")
+    tops[0].legend(loc="upper left", fontsize=7)
+    for detector in DETECTORS:
+        rows = pair[pair.detector == detector].set_index("intercept_probability").reindex(fs)
+        paired_axis.plot(x, rows.delta, "o-", color=COLORS[detector], label=SHORT[detector])
+        for xx, yy, a, b in zip(x, rows.delta, rows.ideal, rows.fez):
+            if a or b:
+                paired_axis.annotate(f"{int(a)} | {int(b)}", (xx, yy), xytext=(0, 5),
+                                     textcoords="offset points", ha="center", fontsize=7)
+    paired_axis.axhline(0, color="#56616B", lw=.8)
+    paired_axis.set(title="Paired recoveries · ideal-only | Fez-only",
+                    ylabel="(Fez-only − ideal-only) / trials", xticks=x,
+                    xticklabels=[f"{100*f:g}%" for f in fs], xlabel="Per-Eve interception probability")
+    percent(paired_axis, maximum=max(abs(pair.delta).max(), 1e-6))
+    paired_axis.legend(ncol=3, fontsize=7)
+    calibration_keys = ["block_qubits", "q_z", "q_x", "detector", "mode", "schedule",
+                        "policy", "fit_trials", "noise_trials", "noise_alarm_count"]
+    calibration = data.drop_duplicates(calibration_keys).copy()
+    calibration["false_alarm"] = calibration.noise_alarm_count / calibration.noise_trials
+    for i, detector in enumerate(DETECTORS):
+        for mode, offset, color in (("ideal", -.10, "#56616B"), ("hardware_informed", .10, "#176B87")):
+            values = calibration[(calibration.detector == detector)
+                                 & (calibration["mode"] == mode)].false_alarm
+            false_axis.vlines(i+offset, values.min(), values.max(), color=color, lw=2)
+            false_axis.plot(i+offset, values.median(), MODE_MARKER[mode], color=color)
+    false_axis.axhline(.05, color="#BD501F", ls="--", lw=1, label="5% target")
+    false_axis.set(title="Held-out false-alarm range\nunique calibration groups",
+                   xticks=range(3), xticklabels=("Pooled", "Joint", "Prepared"),
+                   ylabel="Any alarm / null trials",
+                   ylim=(0, max(.07, 1.15 * calibration.false_alarm.max())))
+    false_axis.tick_params(axis="x", rotation=20)
+    percent(false_axis, maximum=.08)
+    false_axis.legend(fontsize=7)
+    fig.suptitle("Recovery and false alarms across the proposal grid", fontsize=14, weight="bold", y=1.02)
+    fig.text(.5, -.02, "Screening cohort only · full 100-attempt schedule · 10,000-path fit · reject on alarm · "
+             "all ten noise profiles and λ = 0.1, 1.\nTop bars show 95% Wilson intervals for the grid's pooled shares. "
+             "Fez-informed uses the saved readout errors in simulation.",
+             ha="center", fontsize=8)
+    save(fig, out, "proposal_recovery_readout.png")
+
+
+def stress_figure(summary, out):
+    data = pd.concat([pick(summary, "stress", cap, 4096, "screen", schedule=None)
+                      for cap in (20, 100, 200, 500)], ignore_index=True)
+    data = erven(data[x_only(data.eve_z_probabilities) & (data.block_qubits == 2)
+                      & (data.detector == DETECTORS[0])])
+    main = data[(data.schedule == MAIN) & (data.attempts == 100)]
+    ks, fs = sorted(main.eve_count.unique()), sorted(main.intercept_probability.unique())
+    fig, axes = plt.subplots(2, 3, figsize=(12.5, 6.6), constrained_layout=True)
+    maxima = {event: rates(main, ["mode", "eve_count", "intercept_probability"], event).rate.max()
+              for event in ("correct_recovery", "exposed")}
+    for i, mode in enumerate(MODES):
+        rows = main[main["mode"] == mode]
+        for j, (event, title, cmap) in enumerate((
+                ("correct_recovery", "Correct recovery", "cividis"),
+                ("exposed", "Exposed and accepted", "magma"))):
+            heatmap(axes[i, j], rates(rows, ["eve_count", "intercept_probability"], event),
+                    ks, fs, f"{MODE_LABEL[mode]}\n{title}", cmap, maxima[event])
+        axis, strongest = axes[i, 2], .025
+        schedule_rows = data[(data["mode"] == mode) & (data.eve_count == 16)
+                             & np.isclose(data.intercept_probability, strongest)]
+        for n, schedule in enumerate(SCHEDULES):
+            if schedule not in set(schedule_rows.schedule):
+                continue
+            row = rates(schedule_rows[schedule_rows.schedule == schedule], ["attempts"],
+                        "correct_recovery").set_index("attempts").reindex((20,100,200,500))
+            axis.errorbar((20,100,200,500), row.rate, yerr=[row.rate-row.lo, row.hi-row.rate], marker=("o","s","^","D")[n],
+                          color=("#176B87","#BD501F","#2F7556","#6A51A3")[n], capsize=2,
+                          label=SCHEDULES[schedule])
+        axis.set(title=f"Extra retransmissions · K=16, f={100*strongest:g}%\n{MODE_LABEL[mode]}",
+                 xlabel="Attempt cap", ylabel="Correct recovery / attacked trials",
+                 xticks=(20,100,200,500), ylim=(0, None))
+        percent(axis, maximum=max(schedule_rows.correct_recovery.sum()/schedule_rows.trials.sum(), .001))
+        if i == 0:
+            axis.legend(fontsize=7)
+    fig.suptitle("Recovery and key exposure with X-only Eves", fontsize=14, weight="bold")
+    fig.text(.5, -.02, "Screening cohort · two-qubit blocks · Erven link noise · pooled-error detector · reject on alarm.\n"
+             "Heatmaps share a scale at 100 attempts. Lines compare four attempt caps. Counts show events/trials. Bars are 95% Wilson intervals.",
+             ha="center", fontsize=8)
+    save(fig, out, "x_only_stress_windows.png")
+
+
+def tradeoff_figure(summary, paired, out):
+    data = pick(summary, "stress", 200, 4096, "combined", policy=None)
+    data = erven(data[data.confirmation & x_only(data.eve_z_probabilities)
+                      & (data.block_qubits == 2) & data.eve_count.isin((4, 16))
+                      & np.isclose(data.intercept_probability, .025) & (data.detector == DETECTORS[0])])
+    paired = pick(paired, "stress", 200, 4096, "combined", policy=None)
+    paired = erven(paired[paired.confirmation & x_only(paired.eve_z_probabilities)
+                          & (paired.block_qubits == 2) & paired.eve_count.isin((4, 16))
+                          & np.isclose(paired.intercept_probability, .025) & (paired.detector == DETECTORS[0])])
+    if data.empty or paired.empty:
+        raise ValueError("combined K=4/K=16 stress confirmation rows are missing")
+    categories = [(p, k) for p in ("reject", "reset") for k in (4, 16)]
+    labels = [f"{p.title()}\nK={k}" for p, k in categories]
+    fig, axes = plt.subplots(2, 2, figsize=(10.8, 7), constrained_layout=True)
+    for axis, (event, denominator, title) in zip(axes.flat[:3], (
+            ("exposed", "trials", "Exposed keys per attacked session"),
+            ("exposed", "accepted", "Exposure among accepted keys"),
+            ("accepted", "trials", "Bob's key acceptance"))):
+        table = rates(data, ["policy", "eve_count", "mode"], event, denominator)
+        for mode, offset, color in (("ideal", -.08, "#56616B"), ("hardware_informed", .08, "#176B87")):
+            rows = table[table["mode"] == mode].set_index(["policy", "eve_count"]).reindex(categories)
+            x, y = np.arange(4)+offset, rows.rate.to_numpy()
+            axis.errorbar(x, y, yerr=[y-rows.lo, rows.hi-y], fmt=MODE_MARKER[mode], color=color,
+                          capsize=2, label=MODE_LABEL[mode])
+            for xx, yy, n, total in zip(x, y, rows.events, rows.total):
+                axis.annotate(f"{int(n)}/{int(total)}", (xx, yy), xytext=(0, 7),
+                              textcoords="offset points", ha="right" if offset < 0 else "left",
+                              va="bottom", fontsize=7, color=color)
+        axis.set(title=title, xticks=range(4), xticklabels=labels, xlim=(-.58, 3.58),
+                 ylim=(0, min(1.12, max(.05, table.hi.max()*1.12))))
+        percent(axis, maximum=table.hi.max())
+    axes[0, 0].set_ylabel("Share")
+    switch = []
+    for policy, k in categories:
+        row = paired[(paired.policy == policy) & (paired.eve_count == k)]
+        for event in ("accepted", "exposed"):
+            a, b, n = row[f"{event}_ideal_only"].sum(), row[f"{event}_hardware_only"].sum(), row.trials.sum()
+            switch.append((event, (b-a)/n, a, b))
+    axis = axes[1, 1]
+    for event, marker, offset in (("accepted", "o", -.08), ("exposed", "s", .08)):
+        rows = [item for item in switch if item[0] == event]
+        y = [item[1] for item in rows]
+        axis.plot(np.arange(4)+offset, y, marker, label=event.title())
+        for xx, yy, item in zip(np.arange(4)+offset, y, rows):
+            above = event == "accepted"
+            axis.annotate(f"{int(item[2])} | {int(item[3])}", (xx, yy),
+                          xytext=(0, 8 if above else -12), textcoords="offset points",
+                          ha="center", va="bottom" if above else "top", fontsize=7)
+    axis.axhline(0, color="#56616B", lw=.8)
+    axis.set(title="Paired outcomes · ideal-only | Fez-only",
+             ylabel="(Fez-only − ideal-only) / trials", xticks=range(4), xticklabels=labels)
+    percent(axis, maximum=max(abs(np.array([item[1] for item in switch])).max(), .001))
+    axis.margins(y=.15)
+    axis.legend()
+    axes[0, 0].legend(loc="upper left", fontsize=8)
+    fig.suptitle("How rejecting or clearing alarms changes key exposure", fontsize=14, weight="bold", y=1.02)
+    fig.text(.5, -.02, "Combined 10,240-trial cohorts · X-only · two-qubit blocks · f=2.5% per Eve · "
+             "200 attempts · Erven link noise · pooled-error detector.\n"
+             "Counts show both exposure denominators. Bars are 95% Wilson intervals.",
+             ha="center", fontsize=8)
+    save(fig, out, "assignment_policy_tradeoff.png")
+
+
+def secret_heat(axis, frame, event, title, cmap):
+    table = frame.groupby(["detector", "secret"], as_index=False).agg(events=(event, "sum"), total=("trials", "sum"))
+    table["rate"] = table.events/table.total
+    indexed, secrets = table.set_index(["detector", "secret"]), range(16)
+    data = np.full((len(DETECTORS), 16), np.nan)
+    cell_labels = []
+    for i, detector in enumerate(DETECTORS):
+        for secret in secrets:
+            if (detector, secret) in indexed.index:
+                row = indexed.loc[(detector, secret)]
+                data[i, secret] = row.rate
+                cell_labels.append((i, secret, int(row.events), row.rate))
+    image = axis.imshow(data, cmap=cmap, norm=Normalize(0, max(np.nanmax(data), 1e-6)), aspect="auto")
+    midpoint = max(np.nanmax(data), 1e-6) * .52
+    for i, secret, events, rate in cell_labels:
+        axis.text(secret, i, f"{events}\n{rate:.1%}", ha="center", va="center", fontsize=6,
+                  color="white" if rate < midpoint else "#17202A")
+    axis.set(title=title, xticks=range(16), xticklabels=[f"{v:04b}" for v in secrets],
+             yticks=range(3), yticklabels=[SHORT[d] for d in DETECTORS], xlabel="Repeated secret")
+    axis.tick_params(axis="x", rotation=90, labelsize=6)
+    axis.grid(False)
+    return image
+
+
+def block_secret_figure(summary, by_secret, out):
+    data = pick(summary, ("stress", "width"), 100, 4096, "screen")
+    data = erven(data[x_only(data.eve_z_probabilities) & (data.eve_count == 4)
+                      & np.isclose(data.intercept_probability, .025)])
+    secrets = pick(by_secret, "proposal", 100, 10_000, "combined")
+    secrets = secrets[secrets.confirmation & (secrets["mode"] == "hardware_informed")]
+    if secrets.empty:
+        raise ValueError("combined proposal confirmation rows are missing from by_secret")
+    blocks = sorted(data.block_qubits.unique())
+    fig, axes = plt.subplots(2, 2, figsize=(13, 7.2), constrained_layout=True)
+    for axis, event, title in ((axes[0,0], "correct_recovery", "Recovery before alarm"),
+                               (axes[0,1], "accepted", "Bob's key acceptance")):
+        table = rates(data, ["block_qubits", "detector", "mode"], event)
+        for detector in DETECTORS:
+            for mode in MODES:
+                rows = table[(table.detector==detector)&(table["mode"]==mode)].set_index("block_qubits").reindex(blocks)
+                axis.errorbar(blocks, rows.rate, yerr=[rows.rate-rows.lo, rows.hi-rows.rate],
+                              marker=MODE_MARKER[mode], linestyle="-" if mode=="ideal" else "--",
+                              color=COLORS[detector], alpha=.72 if mode=="ideal" else 1, capsize=2,
+                              label=f"{SHORT[detector]} · {MODE_LABEL[mode]}")
+        axis.set(title=title, xlabel="QFT block size", ylabel="Share of attacked trials", xticks=blocks, ylim=(0,None))
+        percent(axis, maximum=table.hi.max())
+    for axis, event, title, cmap in ((axes[1,0], "correct_recovery", "Secret-specific recovery", "cividis"),
+                                     (axes[1,1], "accepted", "Secret-specific acceptance", "magma")):
+        image = secret_heat(axis, secrets, event, f"{title} · proposal confirmation\nFez-informed counts and rates", cmap)
+        bar = fig.colorbar(image, ax=axis, fraction=.03, pad=.015)
+        bar.ax.yaxis.set_major_formatter(PercentFormatter(1))
+    fig.legend(*axes[0,0].get_legend_handles_labels(), ncol=3, loc="upper center",
+               bbox_to_anchor=(.5, 1.035), fontsize=6.5)
+    fig.suptitle("Block width and repeated-secret structure", fontsize=14, weight="bold", y=1.075)
+    fig.text(.5, -.02, "Top: screening cohort, X-only K=4, f=2.5%, Erven link noise, 100 attempts.\n"
+             "Bottom: prespecified 10,240-trial proposal confirmation (2-qubit, 2% mean higher-Z noise, "
+             "K=4, P(Z)=0.1, f=2.5%, λ=1). All use the main schedule and reject on alarm. Top bars are 95% Wilson intervals.",
+             ha="center", fontsize=8)
+    save(fig, out, "block_secret_structure.png")
+
+
+def main():
+    args = parse_args()
+    summary, paired, by_secret = load_tables(args.input_dir)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    plt.rcParams.update({"font.family": "DejaVu Sans", "axes.spines.top": False,
+                         "axes.spines.right": False, "axes.grid": True,
+                         "grid.alpha": .3, "figure.facecolor": "white"})
+    proposal_figure(summary, paired, args.output_dir)
+    stress_figure(summary, args.output_dir)
+    tradeoff_figure(summary, paired, args.output_dir)
+    block_secret_figure(summary, by_secret, args.output_dir)
+    for name in ("proposal_recovery_readout.png", "x_only_stress_windows.png",
+                 "assignment_policy_tradeoff.png", "block_secret_structure.png"):
+        print(args.output_dir / name)
+
+
+if __name__ == "__main__":
+    main()

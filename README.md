@@ -2,6 +2,8 @@
 
 ECSE 6969 final project · Andrew Napieraj and Ian Chuang
 
+[Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [Earlier proposal results](#proposal-setting-results) · [Validation](#validation)
+
 ## Run All
 
 Use the same `requirements.txt` for all three notebooks and the validation scripts. From the repository root, install the dependencies and launch Jupyter.
@@ -29,7 +31,7 @@ The block-size comparison covers 1, 2, 4, 8, and 16 qubits per block. All five s
 
 From the repo root, run `python qkd_connect.py` with your local `apikey.json` beside it. Then open the gate notebook and choose **Run All**. The notebook loads your saved account and submits to the backend named in `QPU`, which defaults to `ibm_fez`. [Account setup script](qkd_connect.py) · [Gate baseline](Gate_Baseline.ipynb)
 
-After a hardware run, set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook. It reads `results/gate_baseline_hardware.json` to model Bob's measurement errors and recalibrate his alarms. For a local test, set `RUN_MODE = "ideal"` in the gate notebook and point `GATE_BASELINE_FILE` in the repeated-secret notebook at `results/gate_baseline_aer.json`. [Repeated-secret notebook](QFT_Repeated_Secret.ipynb)
+Set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook to use the saved Fez readout measurements in `results/gate_baseline_hardware.json`. Bob's alarms are recalibrated with those rates. To use the saved Aer rates, point `GATE_BASELINE_FILE` at `results/gate_baseline_aer.json`. [Repeated-secret notebook](QFT_Repeated_Secret.ipynb)
 
 The gate notebook also decodes every known word at the sizes in `QFT_DECODER_WIDTHS`. It shows a computational-basis control and the inverse QFT side by side. The separate `results/qft_decoder_hardware.json` or `results/qft_decoder_aer.json` export preserves the observed words, error rates, and compiled two-qubit operations for each size. [Decoder benchmark](Gate_Baseline.ipynb#bobs-inverse-qft-on-known-words)
 
@@ -83,7 +85,7 @@ The `screen` rows contain 1,024 attacked sessions per setting. The `combined` ro
 python scripts/plot_qft_sweep.py
 ```
 
-To regenerate the data locally, start with the timing pilot and keep the same work directory for the sweep. The runner saves completed settings so it can resume.
+To reproduce the published run with its recorded source hashes, start from the linked commit. Run the timing pilot first and use the same source version and work directory when resuming the sweep. [Published sweep source](https://github.com/Napieraj2/Quantum/tree/15390068359d771058fe8e531694479410c6848b)
 
 ```sh
 python -m quantum_study.qft_sweep --pilot --work-dir ../qft-readout-work
@@ -94,7 +96,7 @@ python -m quantum_study.qft_sweep --work-dir ../qft-readout-work
 
 ## QFT alarm-response results
 
-The X-only sweep tested 300 attack settings with 1,024 trials each and a 100-attempt cap. **Reject on alarm** discards the key as soon as Bob alarms. **Reset on early alarm** lets Bob dismiss an alarm before the final attempt, clear his accumulated evidence, and keep testing the same key. Both policies reject the key if Bob alarms on the final attempt or his key differs from Alice's. Bob makes alarm decisions at attempts 25, 50, and 100 on the fixed schedule. The random schedule chooses 2–4 attempts for those decisions, always including attempt 100. [Full sweep data](results/qft_alarm_policy_sweep.csv)
+The earlier X-only follow-up tested 300 attack settings with 1,024 trials each and a 100-attempt cap. **Reject on alarm** discards the key as soon as Bob alarms. **Reset on early alarm** lets Bob dismiss an alarm before the final attempt, clear his accumulated evidence, and keep testing the same key. Both policies reject the key if Bob alarms on the final attempt or his key differs from Alice's. Bob makes alarm decisions at attempts 25, 50, and 100 on the fixed schedule. The random schedule chooses 2–4 attempts for those decisions, always including attempt 100. [Full sweep data](results/qft_alarm_policy_sweep.csv)
 
 | Schedule | Detector | Bob's response | Noise-only trials rejected by alarm | Exposed keys / all attacked trials | Exposed keys / accepted sessions |
 | --- | --- | --- | ---: | ---: | ---: |
@@ -123,7 +125,7 @@ Each point combines 20,480 attacked trials across both block sizes and all ten n
 
 ## Proposal setting results
 
-The sweep uses the ten distinct noise pairs in §2 of the proposal. These include zero noise and balanced or 90%-skewed rates at 1%, 2%, and 4% mean noise. The Erven pair `(0.002, 0.038)` is the 2% mean case with higher errors in the X basis. Percentages in the tables average the included settings. The bundle contains the individual results and a self-contained QFT runner. From the extracted folder, run `python qft_runner/run.py` in the study’s Python environment. [Proposal setting data and runner](results/proposal_setting_results.zip)
+The original proposal sweep uses the ten distinct noise pairs in §2 of the proposal. These include zero noise and balanced or 90%-skewed rates at 1%, 2%, and 4% mean noise. The Erven pair `(0.002, 0.038)` is the 2% mean case with higher errors in the X basis. Percentages in the tables average the included settings. The bundle contains the individual results and a self-contained QFT runner. From the extracted folder, run `python qft_runner/run.py` in the study’s Python environment. [Proposal setting data and runner](results/proposal_setting_results.zip)
 
 ### QFT repeated secret
 

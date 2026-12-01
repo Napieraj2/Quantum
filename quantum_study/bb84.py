@@ -56,7 +56,7 @@ class BB84Config:
 
 # Notebook presets for proposal §2. Rates above 2.5% extend the proposal grid.
 def bb84_config(preset="quick"):
-    """Return the fast notebook preset or the complete proposal grid."""
+    """Return the quick baseline or the proposal settings with stronger attacks."""
     if preset == "quick":
         return BB84Config(
             noise_profiles=(("Erven reference", 0.002, 0.038),),

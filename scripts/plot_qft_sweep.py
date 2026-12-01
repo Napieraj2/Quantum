@@ -108,10 +108,9 @@ def rates(frame, groups, event, denominator="trials"):
     return result
 
 
-def percent(axis, direction="y", maximum=.1):
+def percent(axis, maximum):
     decimals = 3 if maximum < .001 else 2 if maximum < .01 else 1 if maximum < .1 else 0
-    formatter = PercentFormatter(1, decimals=decimals)
-    (axis.yaxis if direction == "y" else axis.xaxis).set_major_formatter(formatter)
+    axis.yaxis.set_major_formatter(PercentFormatter(1, decimals=decimals))
 
 
 def heatmap(axis, table, rows, columns, title, cmap, vmax):

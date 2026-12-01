@@ -5,9 +5,9 @@ Phase scrambling, encoding, and decoding follow Papadopoulos and Linvill,
 https://arxiv.org/abs/2404.12507v2
 
 Proposal §2 specifies the per-leg Pauli channel. Its reference rates come
-from Erven et al., §4. The focused run gives every Eve the same interception
-rate and draws a fresh independent basis at every hit, corresponding to the
-proposal's λ=1 case.
+from Erven et al., §4. The focused notebook draws a fresh independent basis
+at every interception (λ=1). The paired sweep also uses persistent bases
+with a per-signal redraw probability of λ=0.1.
 https://arxiv.org/abs/0901.0960v2
 """
 
@@ -341,10 +341,10 @@ def _fourier_readout_pattern_probability(
 
 # Adapt the weighted error score in proposal §2 to QFT's prepared phases and
 # announced checks. Use the marginal error probability for each retained bit.
-def _prepared_state_score(null, candidate_checks, values, mismatches):
+def _prepared_state_increments(null, candidate_checks, values, mismatches):
     possible_errors = candidate_checks != values[..., None, :]
     rates = (null[..., None] * possible_errors).sum(axis=-2)
-    return _weighted_check_errors(rates, mismatches)
+    return _weighted_check_error_increments(rates, mismatches)
 
 
 def _weighted_check_error_increments(rates, mismatches):
@@ -592,6 +592,8 @@ def _simulate_paths(
         # The physical null is shared; only Bob's endpoint assignment branches.
         if wide_block:
             coherence = _null_coherence(phases, candidates, rotations, q_z, q_x)
+            if include_prepared_state:
+                p_one = _fourier_bit_one_probabilities(coherence)
         else:
             if single_qubit:
                 check_phases = np.take_along_axis(phases, checks, axis=1)
@@ -633,7 +635,6 @@ def _simulate_paths(
                         coherence, rotations, output_words,
                     )
                 if include_prepared_state:
-                    p_one = _fourier_bit_one_probabilities(coherence)
                     check_ones = np.take_along_axis(p_one, checks, axis=-1)
                     if has_readout_by_mode[name]:
                         p01, p10 = readout_errors
@@ -655,21 +656,12 @@ def _simulate_paths(
                         null, candidate_checks, observed,
                     )
                 if include_prepared_state:
-                    prepared_state_scores[name][:, attempt] = (
-                        _prepared_state_score(
-                            null, candidate_checks, values, mismatches,
-                        )
+                    prepared_increment = _prepared_state_increments(
+                        null, candidate_checks, values, mismatches,
                     )
-                    if include_check_increments:
-                        possible_errors = (
-                            candidate_checks != values[..., None, :]
-                        )
-                        rates = (
-                            null[..., None] * possible_errors
-                        ).sum(axis=-2)
-                        prepared_increment = _weighted_check_error_increments(
-                            rates, mismatches,
-                        )
+                    prepared_state_scores[name][:, attempt] = prepared_increment.sum(
+                        axis=(1, 2),
+                    )
 
             likelihood[likelihood >= _NEAR_ONE] = 1.0
             scores[name][:, attempt] = -np.log(

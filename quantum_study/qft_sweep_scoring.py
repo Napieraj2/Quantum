@@ -10,9 +10,10 @@ import json
 
 import numpy as np
 
+from .qft_exchange import CHECKS_PER_ATTEMPT, _checks_per_attempt
+
 
 TARGET_FALSE_ALARM = 0.05
-CHECKS_PER_ATTEMPT = 4
 DETECTOR_FIELDS = {
     "Pooled check errors": "check_errors",
     "Joint-check surprisal": "joint_score",
@@ -25,7 +26,6 @@ POLICIES = ("reject", "reset")
 class Schedule:
     """A per-trial decision schedule in retained checks or attempts."""
 
-    key: str
     name: str
     looks: np.ndarray
     unit: str
@@ -52,8 +52,6 @@ class ReplayResult:
 
     first_alarm: np.ndarray
     rejected: np.ndarray
-    reset: np.ndarray
-    alarm_count: np.ndarray
 
 
 def _field(setting, name, default=None):
@@ -76,8 +74,8 @@ def make_schedule_catalog(setting, trials, seed):
     """Return the approved schedules, including stable absolute-time random looks.
 
     Proposal settings produce final-only and 25/50/100% schedules for each
-    retained-check budget.  Stress settings produce all four attempt schedules;
-    mixed and width extensions reuse the main fixed attempt schedule.
+    retained-check budget. Stress and mixed-basis settings use all four
+    attempt schedules. The width extension uses the main fixed schedule.
     """
     if type(trials) is not int or trials < 1:
         raise ValueError("trials must be a positive integer")
@@ -93,31 +91,31 @@ def make_schedule_catalog(setting, trials, seed):
             for name, looks in entries:
                 key = f"{name}_{budget}"
                 schedules[key] = Schedule(
-                    key, name, _constant_schedule(trials, looks), "checks", budget,
+                    name, _constant_schedule(trials, looks), "checks", budget,
                 )
         # The primary full-session analysis checks after attempts 25, 50,
         # and 100.  Detector arrays are per retained check in this domain.
         schedules["attempt_25_50_100"] = Schedule(
-            "attempt_25_50_100", "attempt_25_50_100",
+            "attempt_25_50_100",
             _constant_schedule(trials, (100, 200, 400)), "checks", 400,
         )
         return schedules
 
     fixed = _percentage_looks(attempts, (0.25, 0.5, 1.0))
     schedules["attempt_25_50_100"] = Schedule(
-        "attempt_25_50_100", "attempt_25_50_100",
+        "attempt_25_50_100",
         _constant_schedule(trials, fixed), "attempts", attempts,
     )
     if study not in ("stress", "mixed"):
         return schedules
 
     schedules["attempt_10_50_90_100"] = Schedule(
-        "attempt_10_50_90_100", "attempt_10_50_90_100",
+        "attempt_10_50_90_100",
         _constant_schedule(trials, _percentage_looks(attempts, (0.1, 0.5, 0.9, 1.0))),
         "attempts", attempts,
     )
     schedules["attempt_last_two"] = Schedule(
-        "attempt_last_two", "attempt_last_two",
+        "attempt_last_two",
         _constant_schedule(trials, np.unique((max(1, attempts - 1), attempts))),
         "attempts", attempts,
     )
@@ -132,7 +130,7 @@ def make_schedule_catalog(setting, trials, seed):
                 rng.choice(attempts - 1, size=count - 1, replace=False) + 1
             )
     schedules["attempt_random"] = Schedule(
-        "attempt_random", "attempt_random", random, "attempts", attempts,
+        "attempt_random", random, "attempts", attempts,
     )
     return schedules
 
@@ -260,8 +258,6 @@ def _replay_one(prefix, impossible, schedule, rule, ties, policy):
     horizon = schedule.budget
     first = np.full(trials, horizon + 1, dtype=int)
     rejected = np.zeros(trials, dtype=bool)
-    reset = np.zeros(trials, dtype=bool)
-    alarms = np.zeros(trials, dtype=np.int16)
     starts = np.zeros(trials, dtype=int)
     tie_index = np.zeros(trials, dtype=int)
     previous = np.zeros(trials, dtype=int)
@@ -273,18 +269,16 @@ def _replay_one(prefix, impossible, schedule, rule, ties, policy):
         tie = ties[rows, np.minimum(tie_index, ties.shape[1] - 1)]
         crossing = active & _crosses(prefix, impossible, starts, looks, rule, tie)
         first[crossing] = np.minimum(first[crossing], looks[crossing])
-        alarms[crossing] += 1
         final = looks == horizon
         if policy == "reject":
             rejected |= crossing
         else:
             rejected |= crossing & final
             resetting = crossing & ~final
-            reset |= resetting
             starts[resetting] = looks[resetting]
             tie_index[resetting] += 1
-        previous[active | crossing] = looks[active | crossing]
-    return ReplayResult(first, rejected, reset, alarms)
+        previous[active] = looks[active]
+    return ReplayResult(first, rejected)
 
 
 def replay(dataset, rules, schedules, ties, collect_reset=True):
@@ -308,8 +302,9 @@ def replay(dataset, rules, schedules, ties, collect_reset=True):
     return output
 
 
-def _setting_fields(setting):
+def setting_fields(setting, *, compact=True):
     biases = tuple(_field(setting, "eve_z_probabilities", ()))
+    separators = (",", ":") if compact else None
     return {
         "setting_id": _field(setting, "setting_id"),
         "study": _field(setting, "study"),
@@ -320,7 +315,7 @@ def _setting_fields(setting):
         "q_x": float(_field(setting, "q_x")),
         "eve_count": len(biases),
         "intercept_probability": float(_field(setting, "intercept_probability")),
-        "eve_z_probabilities": json.dumps(biases, separators=(",", ":")),
+        "eve_z_probabilities": json.dumps(biases, separators=separators),
         "redraw_probability": float(_field(setting, "redraw_probability")),
         "confirmation": bool(_field(setting, "confirmation", False)),
     }
@@ -334,12 +329,8 @@ def _event_masks(dataset, result, schedule):
     agrees = np.asarray(dataset["final_key_agrees"], dtype=bool)
     if not all(len(array) == trials for array in (secret, declaration, guess, agrees)):
         raise ValueError("attack outcome fields and replay trial counts differ")
-    if schedule.unit == "checks":
-        declared_time = declaration * CHECKS_PER_ATTEMPT
-        cap_time = schedule.budget
-    else:
-        declared_time = declaration
-        cap_time = schedule.budget
+    cap_time = schedule.budget
+    declared_time = declaration * CHECKS_PER_ATTEMPT if schedule.unit == "checks" else declaration
     bob_first = (result.first_alarm <= cap_time) & (result.first_alarm <= declared_time)
     eve_first = (declared_time <= cap_time) & (declared_time < result.first_alarm)
     correct = eve_first & (guess == secret)
@@ -382,8 +373,7 @@ def _costs(result, schedule, block_qubits, policy):
         ) * block_qubits * 2
     else:
         completed = np.where(result.rejected, stopping, schedule.budget)
-        checks_per_attempt = max(CHECKS_PER_ATTEMPT, block_qubits - 4)
-        checks = CHECKS_PER_ATTEMPT * completed
+        checks_per_attempt = _checks_per_attempt(block_qubits)
         checks = checks_per_attempt * completed
         transmissions = 2 * (4 + checks_per_attempt) * completed
     return float(np.mean(checks)), float(np.mean(transmissions))
@@ -395,7 +385,7 @@ def summarize_mode(
     """Return ``(summary_rows, event_masks)`` for one endpoint mode."""
     rows = []
     events = {}
-    base = _setting_fields(setting)
+    base = setting_fields(setting)
     for key, attack in attack_replays.items():
         detector, schedule_key, policy = key
         schedule = schedules[schedule_key]
@@ -429,7 +419,7 @@ def summarize_mode(
 def summarize_paired(setting, fit_trials, schedules, ideal_events, hardware_events):
     """Return paired discordance-count rows for matching ideal/hardware trials."""
     rows = []
-    base = _setting_fields(setting)
+    base = setting_fields(setting)
     for key in ideal_events:
         if key not in hardware_events:
             raise ValueError("ideal and hardware replay keys differ")
@@ -468,7 +458,7 @@ def summarize_by_secret(setting, mode, fit_trials, schedules, events, secret):
     """Return attack counts by repeated four-bit secret for selected replay keys."""
     secret = np.asarray(secret, dtype=int)
     rows = []
-    base = _setting_fields(setting)
+    base = setting_fields(setting)
     for key, masks in events.items():
         detector, schedule_key, policy = key
         schedule = schedules[schedule_key]

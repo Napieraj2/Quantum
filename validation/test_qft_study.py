@@ -19,7 +19,7 @@ from quantum_study.qft_exchange import (
     _null_coherence,
     _null_decoding_probabilities,
     _payload_likelihoods,
-    _prepared_state_score,
+    _prepared_state_increments,
     _readout_distribution,
     _rotations,
     simulate_paths,
@@ -186,11 +186,11 @@ class QFTStudyTests(unittest.TestCase):
                 [joint[0]] if qubits == 2 else [joint[:2].sum(), joint[1::2].sum()]
             )
             expected = ((values - rates) * (1 - 2 * rates) / (rates * (1 - rates))).sum()
-            score = _prepared_state_score(
+            increments = _prepared_state_increments(
                 probabilities[None, None], bits[None, None], values[None, None],
                 values[None, None].astype(bool),
             )
-            np.testing.assert_allclose(score, [expected], atol=1e-12, rtol=0)
+            np.testing.assert_allclose(increments.sum(axis=(1, 2)), [expected], atol=1e-12, rtol=0)
 
     def test_prepared_state_handles_checks_with_a_certain_noise_only_result(self):
         null = np.array([[[1., 0.]], [[1., 0.]]])
@@ -198,8 +198,8 @@ class QFTStudyTests(unittest.TestCase):
         expected = np.zeros((2, 1, 1), dtype=int)
         mismatches = np.array([[[False]], [[True]]])
         np.testing.assert_array_equal(
-            _prepared_state_score(null, candidate_checks, expected, mismatches),
-            [0., np.inf],
+            _prepared_state_increments(null, candidate_checks, expected, mismatches),
+            [[[0.]], [[np.inf]]],
         )
 
     def test_prepared_state_comparison_preserves_shared_detector_results(self):

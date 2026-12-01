@@ -44,24 +44,6 @@ def _stable_seed(seed, name, purpose):
     return np.random.SeedSequence([seed, *map(int, words)])
 
 
-def _setting_fields(setting):
-    fields = {
-        "setting_id": setting.setting_id,
-        "study": setting.study,
-        "block_qubits": setting.block_qubits,
-        "attempts": setting.attempts,
-        "noise_name": setting.noise_name,
-        "q_z": setting.q_z,
-        "q_x": setting.q_x,
-        "eve_count": len(setting.eve_z_probabilities),
-        "intercept_probability": setting.intercept_probability,
-        "eve_z_probabilities": json.dumps(setting.eve_z_probabilities),
-        "redraw_probability": setting.redraw_probability,
-        "confirmation": setting.confirmation,
-    }
-    return fields
-
-
 def _paths(setting, name, purpose, trials, readout, *, attack=False, seed=MAIN_SEED):
     physical_seed, ideal_seed, hardware_seed = _stable_seed(seed, name, purpose).spawn(3)
     modes = dict(zip(MODES, ((0.0, 0.0), readout)))
@@ -250,7 +232,7 @@ def _manifest(settings, readout, baseline):
         "fit_trials": {"proposal": PROPOSAL_FITS, "extensions": EXTENSION_FITS},
         "held_out_noise_trials_per_group": HOLDOUT_TRIALS,
         "recovery_confidence": RECOVERY_CONFIDENCE,
-        "any_alarm_target": 0.05,
+        "any_alarm_target": scoring.TARGET_FALSE_ALARM,
         "new_hardware_jobs": 0,
         "baseline": {
             "file": str(BASELINE.relative_to(ROOT)), "sha256": sha256(BASELINE.read_bytes()).hexdigest(),
@@ -274,7 +256,7 @@ def _manifest(settings, readout, baseline):
         "confirmation_attack_trials_per_cell": CONFIRMATION_TRIALS,
         "cohorts": {"screen": "1,024 trials for every setting",
                     "combined": "Screen plus 9,216 additional trials for four prespecified settings"},
-        "settings": [_setting_fields(setting) for setting in settings],
+        "settings": [scoring.setting_fields(setting, compact=False) for setting in settings],
     }
 
 

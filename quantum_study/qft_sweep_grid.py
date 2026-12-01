@@ -1,12 +1,11 @@
-"""Deterministic manifest for the approved large QFT sweep; no execution."""
+"""Deterministic settings for the paired QFT sweep."""
 
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from itertools import product
 import json
 
 
-SEED_NAMESPACE = 20261122
 SECRET_MODEL = "uniform_repeated_4bit"
 MODES = ("ideal", "hardware_informed")
 PROPOSAL_WIDTHS, WIDTH_EXTENSIONS = (2, 4), (1, 8, 16)
@@ -16,7 +15,7 @@ PROPOSAL_P_Z, PROPOSAL_REDRAW = (0.1, 0.5, 0.9), (0.1, 1.0)
 STRESS_CAPS = (20, 100, 200, 500)
 PROPOSAL_SCHEDULE, ATTEMPT_SCHEDULE = "proposal_checks", "attempts"
 
-# Ten distinct archived profiles; 2% higher X duplicates Erven.
+# Ten distinct proposal profiles. The 2% higher-X profile is the Erven pair.
 NOISE_PROFILES = (
     ("No noise", 0.0, 0.0),
     ("Erven reference", 0.002, 0.038),
@@ -38,14 +37,9 @@ def _digest(prefix, value):
     return f"{prefix}-{sha256(data).hexdigest()[:20]}"
 
 
-def _seed(identifier):
-    data = f"{SEED_NAMESPACE}|{identifier}".encode()
-    return int.from_bytes(sha256(data).digest()[:4], "big")
-
-
 @dataclass(frozen=True)
 class SweepSetting:
-    """One physical setting; both detector modes share its simulated paths."""
+    """One physical setting shared by both readout modes."""
 
     study: str
     noise_name: str
@@ -59,8 +53,6 @@ class SweepSetting:
     schedule: str
     confirmation: bool = False
     setting_id: str = field(init=False)
-    group_id: str = field(init=False)
-    seed: int = field(init=False)
 
     def __post_init__(self):
         assert self.study in ("proposal", "stress", "mixed", "width")
@@ -74,28 +66,11 @@ class SweepSetting:
             self.intercept_probability, self.redraw_probability,
             self.schedule, SECRET_MODEL,
         )
-        group = (
-            self.noise_name, self.block_qubits, self.attempts,
-            self.q_z, self.q_x, self.schedule, SECRET_MODEL,
-        )
-        setting_id = _digest("setting", physical)
-        object.__setattr__(self, "setting_id", setting_id)
-        object.__setattr__(self, "group_id", _digest("ground", group))
-        object.__setattr__(self, "seed", _seed(setting_id))
-
-    @property
-    def width(self):
-        return self.block_qubits
+        object.__setattr__(self, "setting_id", _digest("setting", physical))
 
     @property
     def eve_count(self):
         return len(self.eve_z_probabilities)
-
-    def to_dict(self):
-        result = asdict(self)
-        result.update(width=self.width, eve_count=self.eve_count,
-                      secret_model=SECRET_MODEL, modes=MODES)
-        return result
 
 
 def _make(study, noise, width, attempts, biases, intercept, redraw, schedule):
@@ -148,23 +123,4 @@ def build_settings():
                 for s in settings]
     assert len(settings) == len({s.setting_id for s in settings}) == 1_251
     assert sum(s.confirmation for s in settings) == 4
-    assert len({s.group_id for s in settings}) == 31
     return settings
-
-
-def confirmation_settings(settings=None):
-    settings = build_settings() if settings is None else settings
-    return [s for s in settings if s.confirmation]
-
-
-def factorization(settings=None):
-    settings = build_settings() if settings is None else settings
-    result = {name: sum(s.study == name for s in settings)
-              for name in ("proposal", "stress", "mixed", "width")}
-    result.update(
-        physical_settings=len(settings), modes=MODES,
-        logical_cells=len(settings) * len(MODES),
-        ground_state_groups=len({s.group_id for s in settings}),
-        confirmation_settings=len(confirmation_settings(settings)),
-    )
-    return result

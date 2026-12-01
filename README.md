@@ -86,7 +86,7 @@ Bob wins ties with Eve's 99%-confidence declaration. On shorter proposal check b
 The `screen` rows contain 1,024 attacked sessions per setting. The `combined` rows for four prespecified settings use the screening trials plus 9,216 more from an independent seed. Bob's cutoffs were fitted using 1,000 and 10,000 noise-only sessions for the proposal grid and 4,096 for the extensions. Each calibration group uses a separate 4,096-session holdout shared by the attack settings in that group. Holdout counts repeat across those settings in the CSV. [Counts by setting and readout mode](results/qft_readout_sweep/summary.csv.gz) · [Paired outcome counts](results/qft_readout_sweep/paired.csv.gz) · [Counts by four-bit secret](results/qft_readout_sweep/by_secret.csv.gz)
 
 ```sh
-python scripts/plot_qft_sweep.py
+python validation/plot_qft_sweep.py
 ```
 
 To reproduce the published run with its recorded source hashes, start from the linked commit. Run the timing pilot first and use the same source version and work directory when resuming the sweep. [Published sweep source](https://github.com/Napieraj2/Quantum/tree/15390068359d771058fe8e531694479410c6848b)
@@ -96,7 +96,7 @@ python -m quantum_study.qft_sweep --pilot --work-dir ../qft-readout-work
 python -m quantum_study.qft_sweep --work-dir ../qft-readout-work
 ```
 
-For a comparison with a different saved hardware baseline or false-alarm target, pass `--gate-baseline` or `--target-false-alarm` to both commands. These settings go into the run manifest. With custom inputs, results default to the run's checkpoint directory. Pass that result directory to `python scripts/plot_qft_sweep.py --input-dir` and use `--output-dir` to save its figures separately.
+For a comparison with a different saved hardware baseline or false-alarm target, pass `--gate-baseline` or `--target-false-alarm` to both commands. These settings go into the run manifest. With custom inputs, results default to the run's checkpoint directory. Pass that result directory to `python validation/plot_qft_sweep.py --input-dir` and use `--output-dir` to save its figures separately.
 
 To change the physical sweep, edit the `SWEEP_PROFILES` entry named `comparison`. The runner tests every combination in its tuple fields. Each Eve coalition lists one Z-basis probability per Eve. The false-alarm target and saved hardware baseline apply to the whole profile and can be changed there too. Custom sweeps use blocks of 1, 2, or 4 qubits and Bob's decisions at 25%, 50%, and 100% of the attempt cap. [Sweep profile](quantum_study/qft_sweep_grid.py)
 
@@ -209,16 +209,10 @@ python -m unittest discover -s validation -p "test_*.py" -v
 - **QFT** tests the exact Eve likelihood, circuit and decoder behavior, paired
   readout paths, and detector outcomes.
 
-Run `python validation/independent_bb84_validation.py` to regenerate the
-[independent BB84 figure and CSVs](validation/results/). It uses 400,000
-transmitted rounds per interception fraction and a fixed seed. See the
-[model notes](validation/MODEL_NOTES.md) for formulas and limitations and the
-[script review](validation/SCRIPT_REVIEW.md) for the source and artifact
-inventory. Notebook runs display the study figures.
-
-Run `python validation/bb84_power_check.py` to regenerate Ian Chuang's
-fixed-count BB84 power control using known error rates and exact binomial
-probabilities. [Method and results](validation/MODEL_NOTES.md#exact-bb84-power-check)
+Run `python validation/independent_bb84_validation.py` to regenerate both
+independent BB84 controls. The transmit-and-sift check uses 400,000 rounds per
+interception fraction. Ian Chuang's exact power check uses fixed state counts
+and known error rates. [Figures and CSVs](validation/results/) · [Model notes](validation/MODEL_NOTES.md) · [Script and artifact inventory](validation/SCRIPT_REVIEW.md)
 
 ## Future work
 

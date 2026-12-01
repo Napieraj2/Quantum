@@ -7,7 +7,21 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from independent_bb84_validation import SEED, measurement_probabilities, simulate_rounds
+from validation.independent_bb84_validation import (
+    ALPHA,
+    BASELINE,
+    COUNTS,
+    SEED,
+    bit_error_probs,
+    calculate,
+    count_grid,
+    cutoff_exact,
+    joint_probability,
+    measurement_probabilities,
+    normal_power,
+    simulate_rounds,
+    statistics_from_counts,
+)
 from quantum_study.bb84 import (
     bb84_config,
     plot_alarm_curves,
@@ -81,7 +95,8 @@ class BB84ValidationTests(unittest.TestCase):
         f = 0.2
         q0 = np.array((0.01, 0.03, 0.05, 0.11))
         result = simulate_rounds(400_000, f, q0, seed=SEED + 100)
-        predicted = q0 + (1 - 2 * q0) * f / 4
+        attack = f / 4
+        predicted = q0 + attack - 2 * q0 * attack
         measured = result["state_errors"] / result["state_counts"]
         standard_error = np.sqrt(predicted * (1 - predicted) / result["state_counts"])
         self.assertTrue(np.all(np.abs(measured - predicted) < 6 * standard_error))
@@ -106,6 +121,80 @@ class BB84ValidationTests(unittest.TestCase):
             simulate_rounds(10, 0.2, (0.01, 0.03), seed=1)
         with self.assertRaises(ValueError):
             simulate_rounds(10, 0.2, (np.nan, 0, 0, 0), seed=1)
+
+
+class BB84PowerTests(unittest.TestCase):
+    def test_no_attack_rates(self):
+        np.testing.assert_allclose(bit_error_probs(0.0, 0.5), BASELINE)
+
+    def test_uniform_eve_and_biased_eve(self):
+        np.testing.assert_allclose(
+            bit_error_probs(0.2, 0.5, np.zeros(4)), np.full(4, 0.05),
+        )
+        np.testing.assert_allclose(
+            bit_error_probs(0.2, 0.9, np.zeros(4)),
+            [0.01, 0.01, 0.09, 0.09],
+        )
+
+    def test_joint_mass_sums_to_one(self):
+        grid = count_grid(COUNTS)
+        self.assertAlmostEqual(
+            float(joint_probability(grid, COUNTS, BASELINE).sum()), 1.0, 10,
+        )
+
+    def test_exact_null_size_and_basis_equivalence(self):
+        grid = count_grid(COUNTS)
+        null_mass = joint_probability(grid, COUNTS, BASELINE)
+        statistics = statistics_from_counts(grid, COUNTS, BASELINE)
+        for values in statistics.values():
+            cutoff = cutoff_exact(values, null_mass)
+            self.assertLessEqual(
+                float(null_mass[values > cutoff].sum()), ALPHA + 1e-11,
+            )
+        self.assertIs(statistics["U2"], statistics["U4"])
+        weights = (1 - 2 * BASELINE) / (BASELINE * (1 - BASELINE))
+        direct_u4 = (grid - COUNTS * BASELINE) @ weights
+        np.testing.assert_allclose(
+            statistics["U2"], direct_u4, atol=5.1e-10, rtol=0,
+        )
+
+    def test_basis_score_rejects_unequal_within_basis_rates(self):
+        for q in (
+            np.array([0.002, 0.003, 0.038, 0.038]),
+            np.array([np.nextafter(0.002, 1.0), 0.002, 0.038, 0.038]),
+        ):
+            with self.assertRaises(ValueError):
+                statistics_from_counts(np.zeros((1, 4), dtype=int), COUNTS, q)
+
+    def test_normal_u4_retains_state_specific_weights(self):
+        n = np.array([10, 20, 30, 40])
+        q = np.array([0.01, 0.03, 0.07, 0.20])
+        p = np.array([0.02, 0.08, 0.11, 0.27])
+        self.assertNotAlmostEqual(
+            normal_power("U2", 3.7, n, q, p),
+            normal_power("U4", 3.7, n, q, p),
+            places=6,
+        )
+
+    def test_exact_power_and_monte_carlo_agree(self):
+        rows = calculate(trials=15_000, seed=123)
+        for row in rows:
+            self.assertLess(
+                abs(row["power_exact"] - row["power_monte_carlo"]), 0.025,
+            )
+            self.assertLessEqual(row["null_alpha_exact"], ALPHA + 1e-10)
+            if row["test"] == "U4":
+                companion = next(
+                    candidate for candidate in rows
+                    if candidate["test"] == "U2"
+                    and candidate["f"] == row["f"]
+                    and candidate["r_Z"] == row["r_Z"]
+                )
+                for key in (
+                    "null_alpha_exact", "cutoff_strict_gt", "power_exact",
+                    "power_monte_carlo", "mc_se", "power_normal_approx",
+                ):
+                    self.assertEqual(row[key], companion[key])
 
 
 if __name__ == "__main__":

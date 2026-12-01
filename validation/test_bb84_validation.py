@@ -1,14 +1,72 @@
 """Small checks for the BB84 validation code."""
 
+from dataclasses import replace
 import unittest
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 from independent_bb84_validation import SEED, measurement_probabilities, simulate_rounds
+from quantum_study.bb84 import (
+    bb84_config,
+    plot_alarm_curves,
+    run_terminal,
+    summarize_calibration,
+)
 
 
 class BB84ValidationTests(unittest.TestCase):
+    def test_broad_preset_has_distinct_rate_pairs(self):
+        profiles = bb84_config("broad").noise_profiles
+        pairs = [profile[1:] for profile in profiles]
+        self.assertEqual(len(profiles), 10)
+        self.assertEqual(len(set(pairs)), len(pairs))
+        self.assertIn(("Erven reference", 0.002, 0.038), profiles)
+
+    def test_result_target_and_legacy_erven_name_are_plot_safe(self):
+        config = replace(
+            bb84_config("quick"),
+            check_budgets=(20,), intercept_fractions=(0.025,),
+            calibration_sizes=(10,), baseline_fits=1,
+            cutoff_trials=40, evaluation_trials=40,
+            target_false_alarm=0.075,
+        )
+        results = run_terminal(config)
+        self.assertEqual(set(results["target_false_alarm"]), {0.075})
+        self.assertIn("target_false_alarm", summarize_calibration(results))
+        figure, table = plot_alarm_curves(
+            results, config, profile="2% mean, higher X",
+            calibration_size=10, fit=1, eve_p_z=0.5,
+            power_reference=None,
+        )
+        self.addCleanup(plt.close, figure)
+        self.assertEqual(table.attrs.get("noise_profile"), "Erven reference")
+        self.assertIn("7.5% null target", figure.axes[0].get_legend_handles_labels()[1])
+        with self.assertRaisesRegex(ValueError, "different false-alarm targets"):
+            plot_alarm_curves(
+                results, replace(config, target_false_alarm=0.05),
+                profile="Erven reference", calibration_size=10,
+                fit=1, eve_p_z=0.5,
+            )
+        selected_index = results.index[
+            results["calibration_trials_per_state"].eq(10)
+        ][0]
+        incomplete = results.copy()
+        incomplete.loc[selected_index, "target_false_alarm"] = np.nan
+        with self.assertRaisesRegex(ValueError, "missing false-alarm targets"):
+            plot_alarm_curves(
+                incomplete, config, profile="Erven reference",
+                calibration_size=10, fit=1, eve_p_z=0.5,
+            )
+        mixed = results.copy()
+        mixed.loc[selected_index, "target_false_alarm"] = 0.20
+        with self.assertRaisesRegex(ValueError, "mixed false-alarm targets"):
+            plot_alarm_curves(
+                mixed, config, profile="Erven reference",
+                calibration_size=10, fit=1, eve_p_z=0.5,
+            )
+
     def test_measurement_probabilities(self):
         table = measurement_probabilities()
         self.assertEqual(table.shape, (4, 2, 2))

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from itertools import product
 
 import matplotlib.pyplot as plt
+from matplotlib.ticker import PercentFormatter
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
@@ -27,12 +28,19 @@ def _noise_profiles():
     profiles = [("No noise", 0.0, 0.0), ("Erven reference", 0.002, 0.038)]
     for mean in (0.01, 0.02, 0.04):
         low, high = mean * (1 - 0.9), mean * (1 + 0.9)
-        profiles.extend([
+        candidates = [
             (f"{mean:.0%} mean, balanced", mean, mean),
             (f"{mean:.0%} mean, higher X", low, high),
             (f"{mean:.0%} mean, higher Z", high, low),
-        ])
+        ]
+        for candidate in candidates:
+            if not any(np.allclose(candidate[1:], profile[1:]) for profile in profiles):
+                profiles.append(candidate)
     return tuple(profiles)
+
+
+# Compatibility name used by earlier broad runs for the Erven rate pair.
+_PROFILE_ALIASES = {"2% mean, higher X": "Erven reference"}
 
 
 # Project settings and seeds for the Monte Carlo runs defined in proposal §2.
@@ -260,6 +268,7 @@ def run_terminal(config):
                     for index, detector in enumerate(DETECTORS):
                         rows.append({
                             "noise_profile": noise, "q_z": q_z, "q_x": q_x,
+                            "target_false_alarm": config.target_false_alarm,
                             "retained_checks": budget,
                             "calibration_trials_per_state": size,
                             "baseline_fit": fit_id,
@@ -286,6 +295,8 @@ def summarize_calibration(results):
         "noise_profile", "retained_checks", "calibration_trials_per_state",
         "intercept_fraction", "eve_p_z", "is_attack", "detector",
     ]
+    if "target_false_alarm" in results:
+        keys.insert(1, "target_false_alarm")
     return fitted.groupby(keys, as_index=False).agg(
         mean_alarm_rate=("alarm_rate", "mean"),
         between_fit_std=("alarm_rate", "std"),
@@ -395,6 +406,7 @@ def run_cumulative(config):
                     for index, detector in enumerate(DETECTORS):
                         rows.append({
                             "noise_profile": noise, "q_z": q_z, "q_x": q_x,
+                            "target_false_alarm": config.target_false_alarm,
                             "retained_checks": budget,
                             "look_counts": look_counts,
                             "calibration_trials_per_state": size,
@@ -415,6 +427,11 @@ def run_cumulative(config):
 
 # Project display helper for the settings chosen in BB84.ipynb#configuration.
 def _selected(results, profile, calibration_size, fit, eve_p_z):
+    if (
+        profile not in set(results["noise_profile"])
+        and profile in _PROFILE_ALIASES
+    ):
+        profile = _PROFILE_ALIASES[profile]
     selected = results[
         results["noise_profile"].eq(profile)
         & results["calibration_trials_per_state"].eq(calibration_size)
@@ -430,10 +447,25 @@ def _selected(results, profile, calibration_size, fit, eve_p_z):
 # Proposal §3 asks for false alarms and detection power. The bands use Wilson (1927).
 def plot_alarm_curves(
     results, config, *, profile, calibration_size, fit, eve_p_z,
-    cumulative=False,
+    cumulative=False, power_reference=0.8,
 ):
     """Plot held-out null false alarms at f=0 and attack power thereafter."""
     selected = _selected(results, profile, calibration_size, fit, eve_p_z)
+    target = config.target_false_alarm
+    if "target_false_alarm" in selected:
+        if selected["target_false_alarm"].isna().any():
+            raise ValueError("Selected results have missing false-alarm targets")
+        targets = selected["target_false_alarm"].dropna().unique()
+        if len(targets) != 1:
+            raise ValueError("Selected results contain mixed false-alarm targets")
+        target = float(targets[0])
+        if not np.isclose(target, config.target_false_alarm):
+            raise ValueError(
+                "The selected results and plotting config use different "
+                "false-alarm targets"
+            )
+    if power_reference is not None and not 0 <= power_reference <= 1:
+        raise ValueError("power_reference must be between 0 and 1 or None")
     rate = "any_alarm_rate" if cumulative else "alarm_rate"
     null = selected[~selected["is_attack"]]
     attack = selected[selected["is_attack"] & selected["eve_p_z"].eq(eve_p_z)]
@@ -463,23 +495,38 @@ def plot_alarm_curves(
                 ]
                 ax.plot(x, approximation, color=line.get_color(), ls="--", lw=1)
         ax.axhline(
-            config.target_false_alarm, color="black", ls=":", lw=1,
-            label=f"{100 * config.target_false_alarm:g}% null target",
+            target, color="black", ls=":", lw=1,
+            label=f"{100 * target:g}% null target",
         )
-        ax.axhline(0.8, color="0.5", ls=":", lw=1, label="80% power")
-        ax.set(title=f"{budget} retained checks", xlabel="Interception fraction")
+        if power_reference is not None:
+            ax.axhline(
+                power_reference, color="0.5", ls=":", lw=1,
+                label=f"{100 * power_reference:g}% power reference",
+            )
+        ax.set(title=f"{budget} retained checks", xlabel="Interception rate, f")
         ax.set_ylim(0, 1.02)
+        ax.xaxis.set_major_formatter(PercentFormatter(1))
+        ax.yaxis.set_major_formatter(PercentFormatter(1))
         ax.grid(alpha=0.2)
     axes[0, 0].set_ylabel("Probability of any alarm" if cumulative else "Alarm probability")
     axes[0, -1].legend(loc="lower right", fontsize=8)
     kind = "Multiple scheduled alarm decisions" if cumulative else "Final alarm decision only"
+    fit_label = (
+        "known baseline" if calibration_size == 0
+        else f"fit {fit} of {calibration_size:,} trials/state"
+    )
+    selected_profile = selected["noise_profile"].iat[0]
     fig.suptitle(
-        f"{kind} · {profile} · Eve P(Z)={eve_p_z:g}\n"
+        f"{kind} · {selected_profile} · Eve P(Z)={eve_p_z:g} · {fit_label}\n"
         "f=0 is held-out noise-only evaluation"
     )
     table = null.pivot(
         index="retained_checks", columns="detector", values=rate
     ).reindex(columns=DETECTORS)
-    table.insert(0, "Target", config.target_false_alarm)
+    table.insert(0, "Target", target)
     table.columns.name = None
+    table.attrs.update(
+        noise_profile=selected_profile,
+        target_false_alarm=target,
+    )
     return fig, table

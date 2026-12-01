@@ -1,4 +1,6 @@
 import unittest
+import json
+from unittest.mock import patch
 
 import numpy as np
 
@@ -7,9 +9,52 @@ from quantum_study.qft_exchange import (
     simulate_paired_paths,
     simulate_paths,
 )
+from quantum_study.qft_sweep import MODES, _fit
+from quantum_study.qft_sweep_grid import PUBLISHED_RESULTS, SWEEP_PROFILES, build_settings
+from quantum_study.qft_sweep_scoring import make_schedule_catalog
 
 
 class QFTSweepExchangeTests(unittest.TestCase):
+    def test_published_profile_reconstructs_all_original_setting_ids(self):
+        with (PUBLISHED_RESULTS / "manifest.json").open(encoding="utf-8") as source:
+            rows = json.load(source)["settings"]
+        settings = build_settings()
+        self.assertEqual([s.setting_id for s in settings], [row["setting_id"] for row in rows])
+        self.assertEqual([s.confirmation for s in settings], [row["confirmation"] for row in rows])
+
+    def test_custom_profile_expands_axes_and_enforces_the_four_qubit_limit(self):
+        custom = {
+            **SWEEP_PROFILES["comparison"],
+            "block_qubits": (1, 4), "attempts": (20, 100),
+            "eve_z_probabilities": ((0.2,), (0.1, 0.9)),
+            "intercept_probabilities": (0.015,),
+        }
+        with patch.dict(SWEEP_PROFILES, {"test": custom}):
+            settings = build_settings("test")
+            self.assertEqual(len(settings), 8)
+            self.assertEqual({(s.block_qubits, s.attempts) for s in settings},
+                             {(1, 20), (1, 100), (4, 20), (4, 100)})
+            self.assertEqual({s.eve_z_probabilities for s in settings}, {(0.2,), (0.1, 0.9)})
+            custom["block_qubits"] = (8,)
+            with self.assertRaisesRegex(ValueError, "1, 2, or 4"):
+                build_settings("test")
+
+    def test_proposal_schedule_uses_actual_attempt_cap_and_whole_attempt_looks(self):
+        schedules = make_schedule_catalog({"study": "proposal", "attempts": 13}, 2, 51)
+        self.assertNotIn("checks_final_100", schedules)
+        self.assertIn("checks_scheduled_50", schedules)
+        full = schedules["attempt_25_50_100"]
+        self.assertEqual(full.budget, 52)
+        np.testing.assert_array_equal(full.looks, [[16, 28, 52], [16, 28, 52]])
+
+    def test_sweep_fits_both_modes_at_the_configured_false_alarm_target(self):
+        setting = {"study": "proposal", "attempts": 13}
+        data = {mode: {"check_errors": np.zeros((4, 52))} for mode in MODES}
+        fitted = _fit(setting, "test", 4, data, target_false_alarm=0.17)
+        for mode in MODES:
+            rule = fitted[mode]["Pooled check errors", "attempt_25_50_100"]
+            self.assertAlmostEqual(rule.tie_probability, 0.17)
+
     def test_proposal_check_increments_sum_to_attempt_statistics(self):
         for qubits in (2, 4):
             modes = simulate_paired_paths(

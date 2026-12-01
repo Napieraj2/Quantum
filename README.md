@@ -2,7 +2,7 @@
 
 ECSE 6969 final project · Andrew Napieraj and Ian Chuang
 
-[Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [Earlier proposal results](#proposal-setting-results) · [Validation](#validation)
+[Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [Earlier QFT studies](#earlier-qft-studies) · [BB84 proposal results](#proposal-setting-results) · [Validation](#validation)
 
 ## Run All
 
@@ -30,6 +30,8 @@ BB84 and QFT start with the Erven reference noise rates. The BB84 notebook offer
 The block-size comparison covers 1, 2, 4, 8, and 16 qubits per block. All five settings carry the same four-bit secret. The 16-qubit block uses twelve hidden checks per attempt, compared with four checks at the other sizes. [Comparison plot](results/qft_block_sizes/comparison.png) · [Counts and settings](results/qft_block_sizes/comparison.csv)
 
 From the repo root, run `python qkd_connect.py` with your local `apikey.json` beside it. Then open the gate notebook and choose **Run All**. The notebook loads your saved account and submits to the backend named in `QPU`, which defaults to `ibm_fez`. [Account setup script](qkd_connect.py) · [Gate baseline](Gate_Baseline.ipynb)
+
+The gate notebook's `MIN_BACKEND_QUBITS` defaults to 100. Set it to 0 to size the minimum from the selected physical layout. [Gate baseline configuration](Gate_Baseline.ipynb#configuration)
 
 Set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook to use the saved Fez readout measurements in `results/gate_baseline_hardware.json`. Bob's alarms are recalibrated with those rates. To use the saved Aer rates, point `GATE_BASELINE_FILE` at `results/gate_baseline_aer.json`. [Repeated-secret notebook](QFT_Repeated_Secret.ipynb)
 
@@ -92,9 +94,26 @@ python -m quantum_study.qft_sweep --pilot --work-dir ../qft-readout-work
 python -m quantum_study.qft_sweep --work-dir ../qft-readout-work
 ```
 
+For a comparison with a different saved hardware baseline or false-alarm target, pass `--gate-baseline` or `--target-false-alarm` to both commands. These settings go into the run manifest. With custom inputs, results default to the run's checkpoint directory. Pass that result directory to `python scripts/plot_qft_sweep.py --input-dir` and use `--output-dir` to save its figures separately.
+
+To change the physical sweep, edit the `SWEEP_PROFILES` entry named `comparison`. The runner tests every combination in its tuple fields. Each Eve coalition lists one Z-basis probability per Eve. The false-alarm target and saved hardware baseline apply to the whole profile and can be changed there too. Custom sweeps use blocks of 1, 2, or 4 qubits and Bob's decisions at 25%, 50%, and 100% of the attempt cap. [Sweep profile](quantum_study/qft_sweep_grid.py)
+
+```sh
+python -m quantum_study.qft_sweep --profile comparison --pilot --work-dir ../qft-readout-work
+python -m quantum_study.qft_sweep --profile comparison --work-dir ../qft-readout-work
+```
+
+The runner prints the custom result directory. Its manifest records the profile and settings. Use `summary.csv.gz` and `paired.csv.gz` to compare custom runs. Running without `--profile` reads the original setting list from the published manifest, including its wider block experiments.
+
 </details>
 
-## QFT alarm-response results
+<a id="qft-alarm-response-results"></a>
+## Earlier QFT studies
+
+<details>
+<summary>Earlier alarm-response and original proposal-grid results</summary>
+
+### Alarm-response sweep
 
 The earlier X-only follow-up tested 300 attack settings with 1,024 trials each and a 100-attempt cap. **Reject on alarm** discards the key as soon as Bob alarms. **Reset on early alarm** lets Bob dismiss an alarm before the final attempt, clear his accumulated evidence, and keep testing the same key. Both policies reject the key if Bob alarms on the final attempt or his key differs from Alice's. Bob makes alarm decisions at attempts 25, 50, and 100 on the fixed schedule. The random schedule chooses 2–4 attempts for those decisions, always including attempt 100. [Full sweep data](results/qft_alarm_policy_sweep.csv)
 
@@ -123,11 +142,11 @@ This setting uses two-qubit blocks, Erven reference noise, and 16 X-only Eves in
 
 Each point combines 20,480 attacked trials across both block sizes and all ten noise profiles, using pooled check errors. As the number of Eves increases, so does the chance at least one Eve intercepts a given qubit on a leg.
 
-## Proposal setting results
+### Original proposal QFT sweep
 
 The original proposal sweep uses the ten distinct noise pairs in §2 of the proposal. These include zero noise and balanced or 90%-skewed rates at 1%, 2%, and 4% mean noise. The Erven pair `(0.002, 0.038)` is the 2% mean case with higher errors in the X basis. Percentages in the tables average the included settings. The bundle contains the individual results and a self-contained QFT runner. From the extracted folder, run `python qft_runner/run.py` in the study’s Python environment. [Proposal setting data and runner](results/proposal_setting_results.zip)
 
-### QFT repeated secret
+#### QFT repeated secret
 
 The run covers **1,080 attack settings and 20 noise-only controls** across two- and four-qubit blocks. A coalition has 1, 2, or 4 Eves sharing a configured intercept probability of 0.5%, 1%, or 2.5%, a Z-basis probability of 0.1, 0.5, or 0.9, and a per-signal basis redraw probability of 0.1 or 1. Each Eve samples her own interception events. Each attack setting uses 256 trials, and each control uses 1,024 held-out trials.
 
@@ -154,6 +173,14 @@ At 100 attempts, each detector recorded **15 recoveries before alarm in 276,480 
 
 With 10,000 fit paths, Eve recovered **7 of the 102,038** keys Bob accepted with the pooled detector and **7 of the 99,549** keys he accepted with the joint detector. Bob accepted only if he never alarmed and his final key matched Alice's. Both detectors used the same attack trials.
 
+</details>
+
+## Proposal setting results
+
+The original proposal bundle also contains the BB84 detector comparison below,
+the independent control, manifests, and the self-contained QFT runner.
+[Proposal setting data and runner](results/proposal_setting_results.zip)
+
 ### BB84 detector comparison
 
 The BB84 run covers the same ten noise pairs and three proposal interception probabilities in its one-way sifted-check model, plus attack-free controls. It uses all three Eve basis biases, 20, 50, and 100 retained checks, four independent fits at each of 1,000 and 10,000 calibration trials per state, and the true-rate control. The tests with one final alarm decision use 5,000 evaluation trials per setting. Those with multiple scheduled decisions use 3,000. Columns give **pooled QBER / basis U2 / state U4**.
@@ -175,7 +202,17 @@ The independent BB84 control used 400,000 transmitted rounds per interception fr
 python -m unittest discover -s validation -p "test_*.py" -v
 ```
 
-See the [validation guide](validation/README.md) for the independent BB84 control and model tests. The notebook runs display the study figures.
+- **BB84** tests the four prepared states, sifting, ideal intercept-resend QBER
+  of `f/4`, and state-conditioned baseline errors.
+- **QFT** tests the exact Eve likelihood, circuit and decoder behavior, paired
+  readout paths, and detector outcomes.
+
+Run `python validation/independent_bb84_validation.py` to regenerate the
+[independent BB84 figure and CSVs](validation/results/). It uses 400,000
+transmitted rounds per interception fraction and a fixed seed. See the
+[model notes](validation/MODEL_NOTES.md) for formulas and limitations and the
+[script review](validation/SCRIPT_REVIEW.md) for the source and artifact
+inventory. Notebook runs display the study figures.
 
 ## Archive
 

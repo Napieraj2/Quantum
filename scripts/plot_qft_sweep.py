@@ -30,7 +30,6 @@ DETECTORS = (
 SHORT = dict(zip(DETECTORS, ("Pooled errors", "Joint surprisal", "Prepared-state errors")))
 COLORS = dict(zip(DETECTORS, ("#176B87", "#BD501F", "#2F7556")))
 MODES = ("ideal", "hardware_informed")
-MODE_LABEL = {"ideal": "Ideal assignment", "hardware_informed": "Fez-informed assignment"}
 MODE_MARKER = {"ideal": "o", "hardware_informed": "s"}
 SCHEDULES = {
     "attempt_25_50_100": "25%, 50%, 100%",
@@ -48,10 +47,15 @@ def parse_args():
 
 
 def load_tables(folder):
+    manifest_path = folder / "manifest.json"
+    if not manifest_path.exists():
+        raise ValueError(f"missing sweep manifest: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     tables = {name: pd.read_csv(folder / f"{name}.csv.gz")
               for name in ("summary", "paired", "by_secret")}
-    filters = {"block_qubits", "q_z", "q_x", "eve_count", "intercept_probability",
-               "eve_z_probabilities", "confirmation"}
+    filters = {"setting_id", "block_qubits", "q_z", "q_x", "noise_name", "eve_count",
+               "intercept_probability", "eve_z_probabilities", "redraw_probability",
+               "confirmation"}
     required = {
         "summary": {"study", "attempts", "fit_trials", "cohort", "mode", "detector",
                     "schedule", "policy", "trials", "noise_trials", "noise_alarm_count",
@@ -68,13 +72,20 @@ def load_tables(folder):
         missing = required[name] - set(frame)
         if missing:
             raise ValueError(f"{name}.csv.gz missing columns: {sorted(missing)}")
-    return tables["summary"], tables["paired"], tables["by_secret"]
+    if "any_alarm_target" not in manifest or "backend" not in manifest.get("baseline", {}):
+        raise ValueError("manifest must record any_alarm_target and baseline.backend")
+    return tables["summary"], tables["paired"], tables["by_secret"], manifest
 
 
-def pick(frame, studies, attempts, fit, cohort, schedule=MAIN, policy="reject"):
+def pick(frame, studies, attempts=None, fit=None, cohort=None, schedule=MAIN, policy="reject"):
     studies = (studies,) if isinstance(studies, str) else studies
-    keep = (frame.study.isin(studies) & (frame.attempts == attempts)
-            & (frame.fit_trials == fit) & (frame.cohort == cohort))
+    keep = frame.study.isin(studies)
+    if attempts is not None:
+        keep &= frame.attempts == attempts
+    if fit is not None:
+        keep &= frame.fit_trials == fit
+    if cohort is not None:
+        keep &= frame.cohort == cohort
     if schedule is not None:
         keep &= frame.schedule == schedule
     if policy is not None:
@@ -82,12 +93,42 @@ def pick(frame, studies, attempts, fit, cohort, schedule=MAIN, policy="reject"):
     return frame.loc[keep].copy()
 
 
+def backend_labels(manifest):
+    backend = str(manifest["baseline"]["backend"])
+    words = backend.removeprefix("ibm_").replace("_", " ")
+    short = words.title()
+    return short, {"ideal": "Ideal assignment",
+                   "hardware_informed": f"{short}-informed assignment"}
+
+
+def one_value(frame, column):
+    values = frame[column].dropna().unique()
+    if len(values) != 1:
+        raise ValueError(f"projection requires one {column}, found {list(values)}")
+    return values[0]
+
+
+def matched_paired(summary, paired):
+    setting_ids = set(summary.setting_id.unique())
+    paired = paired[paired.setting_id.isin(setting_ids)].copy()
+    if set(paired.setting_id.unique()) != setting_ids:
+        raise ValueError("summary and paired projections do not contain the same setting IDs")
+    return paired
+
+
+def noise_label(frame, *, link=False):
+    name = str(one_value(frame, "noise_name"))
+    return "Erven link noise" if link and name == "Erven reference" else name
+
+
+def count_word(value):
+    return {1: "one", 2: "two", 3: "three", 4: "four", 5: "five",
+            6: "six", 7: "seven", 8: "eight", 9: "nine", 10: "ten"}.get(
+                int(value), f"{int(value)}")
+
+
 def x_only(series):
-    return series.map(lambda value: np.allclose(json.loads(value), 0))
-
-
-def erven(frame):
-    return frame[np.isclose(frame.q_z, .002) & np.isclose(frame.q_x, .038)]
+    return series.map(lambda value: all(probability == 0 for probability in json.loads(value)))
 
 
 def wilson(events, trials):
@@ -141,11 +182,18 @@ def save(fig, folder, name):
     plt.close(fig)
 
 
-def proposal_figure(summary, paired, out):
-    data = pick(summary, "proposal", 100, 10_000, "screen")
-    paired = pick(paired, "proposal", 100, 10_000, "screen")
+def proposal_figure(summary, paired, out, manifest):
+    projection = pick(summary, "proposal", cohort="screen")
+    if projection.empty:
+        raise ValueError("proposal endpoint rows are missing")
+    attempts = projection.attempts.max()
+    fit = max(projection.loc[projection.attempts == attempts, "fit_trials"])
+    data = pick(summary, "proposal", attempts, fit, "screen")
+    paired = matched_paired(data, pick(paired, "proposal", attempts, fit, "screen"))
     if data.empty or paired.empty:
         raise ValueError("proposal endpoint rows are missing")
+    backend, mode_label = backend_labels(manifest)
+    target = float(manifest["any_alarm_target"])
     table = rates(data, ["detector", "mode", "intercept_probability"], "correct_recovery")
     pair = paired.groupby(["detector", "intercept_probability"], as_index=False).agg(
         trials=("trials", "sum"), ideal=("correct_recovery_ideal_only", "sum"),
@@ -164,11 +212,11 @@ def proposal_figure(summary, paired, out):
             rows = block[block["mode"] == mode].set_index("intercept_probability").reindex(fs)
             y = rows.rate.to_numpy()
             axis.errorbar(x + offset, y, yerr=[y-rows.lo, rows.hi-y], fmt=MODE_MARKER[mode],
-                          color=color, capsize=2, label=MODE_LABEL[mode])
+                          color=color, capsize=2, label=mode_label[mode])
             for xx, yy, count in zip(x+offset, y, rows.events):
                 axis.annotate(f"{int(count)}", (xx, yy), xytext=(0, 5 if offset > 0 else 14),
                               textcoords="offset points", ha="center", va="bottom", fontsize=7, color=color)
-        nz = [f"{('Ideal' if m == 'ideal' else 'Fez')} {int(block[block['mode']==m].nonzero.sum())}/"
+        nz = [f"{('Ideal' if m == 'ideal' else backend)} {int(block[block['mode']==m].nonzero.sum())}/"
               f"{int(block[block['mode']==m].cells.sum())}" for m in MODES]
         axis.set(xticks=x, xticklabels=[f"{100*f:g}%" for f in fs],
                  xlabel="Per-Eve interception probability", ylim=(0, upper*1.25))
@@ -184,13 +232,14 @@ def proposal_figure(summary, paired, out):
                 paired_axis.annotate(f"{int(a)} | {int(b)}", (xx, yy), xytext=(0, 5),
                                      textcoords="offset points", ha="center", fontsize=7)
     paired_axis.axhline(0, color="#56616B", lw=.8)
-    paired_axis.set(title="Paired recoveries · ideal-only | Fez-only",
-                    ylabel="(Fez-only − ideal-only) / trials", xticks=x,
+    paired_axis.set(title=f"Paired recoveries · ideal-only | {backend}-only",
+                    ylabel=f"({backend}-only − ideal-only) / trials", xticks=x,
                     xticklabels=[f"{100*f:g}%" for f in fs], xlabel="Per-Eve interception probability")
     percent(paired_axis, maximum=max(abs(pair.delta).max(), 1e-6))
     paired_axis.legend(ncol=3, fontsize=7)
-    calibration_keys = ["block_qubits", "q_z", "q_x", "detector", "mode", "schedule",
-                        "policy", "fit_trials", "noise_trials", "noise_alarm_count"]
+    calibration_keys = ["block_qubits", "attempts", "q_z", "q_x", "detector", "mode",
+                        "schedule", "policy", "retained_check_budget", "fit_trials",
+                        "noise_trials", "noise_alarm_count"]
     calibration = data.drop_duplicates(calibration_keys).copy()
     calibration["false_alarm"] = calibration.noise_alarm_count / calibration.noise_trials
     for i, detector in enumerate(DETECTORS):
@@ -199,28 +248,53 @@ def proposal_figure(summary, paired, out):
                                  & (calibration["mode"] == mode)].false_alarm
             false_axis.vlines(i+offset, values.min(), values.max(), color=color, lw=2)
             false_axis.plot(i+offset, values.median(), MODE_MARKER[mode], color=color)
-    false_axis.axhline(.05, color="#BD501F", ls="--", lw=1, label="5% target")
+    false_axis.axhline(target, color="#BD501F", ls="--", lw=1,
+                       label=f"{100*target:g}% target")
     false_axis.set(title="Held-out false-alarm range\nunique calibration groups",
                    xticks=range(3), xticklabels=("Pooled", "Joint", "Prepared"),
                    ylabel="Any alarm / null trials",
-                   ylim=(0, max(.07, 1.15 * calibration.false_alarm.max())))
+                   ylim=(0, max(1.4 * target, 1.15 * calibration.false_alarm.max())))
     false_axis.tick_params(axis="x", rotation=20)
-    percent(false_axis, maximum=.08)
+    percent(false_axis, maximum=max(1.6 * target, calibration.false_alarm.max()))
     false_axis.legend(fontsize=7)
     fig.suptitle("Recovery and false alarms across the proposal grid", fontsize=14, weight="bold", y=1.02)
-    fig.text(.5, -.02, "Screening cohort only · full 100-attempt schedule · 10,000-path fit · reject on alarm · "
-             "all ten noise profiles and λ = 0.1, 1.\nTop bars show 95% Wilson intervals for the grid's pooled shares. "
-             "Fez-informed uses the saved readout errors in simulation.",
+    profile_count = len(data[["noise_name", "q_z", "q_x"]].drop_duplicates())
+    redraws = ", ".join(f"{value:g}" for value in sorted(data.redraw_probability.unique()))
+    fig.text(.5, -.02, f"Screening cohort only · full {attempts:g}-attempt schedule · "
+             f"{fit:,.0f}-path fit · reject on alarm · all {count_word(profile_count)} noise profiles "
+             f"and λ = {redraws}.\nTop bars show 95% Wilson intervals for the grid's pooled shares. "
+             f"{backend}-informed uses the saved readout errors in simulation.",
              ha="center", fontsize=8)
     save(fig, out, "proposal_recovery_readout.png")
 
 
-def stress_figure(summary, out):
-    data = pd.concat([pick(summary, "stress", cap, 4096, "screen", schedule=None)
-                      for cap in (20, 100, 200, 500)], ignore_index=True)
-    data = erven(data[x_only(data.eve_z_probabilities) & (data.block_qubits == 2)
-                      & (data.detector == DETECTORS[0])])
-    main = data[(data.schedule == MAIN) & (data.attempts == 100)]
+def stress_figure(summary, out, manifest):
+    data = pick(summary, "stress", cohort="screen", schedule=None)
+    data = data[x_only(data.eve_z_probabilities) & (data.detector == DETECTORS[0])]
+    if data.empty:
+        raise ValueError("X-only stress rows are missing")
+    fit = max(data.fit_trials)
+    data = data[data.fit_trials == fit]
+    confirmed = data[data.confirmation]
+    reference_fields = ["block_qubits", "q_z", "q_x"]
+    reference = confirmed[reference_fields].drop_duplicates()
+    if len(reference) != 1:
+        raise ValueError("stress plots require a confirmed block width and link-noise pair")
+    data = data.merge(reference, on=reference_fields)
+    _, mode_label = backend_labels(manifest)
+    main = data[data.schedule == MAIN]
+    caps = sorted(main.attempts.unique())
+    if not caps:
+        raise ValueError("stress heatmaps require the main schedule")
+    # Use the block-width comparison's cap when the stress rows include it.
+    width_caps = pick(summary, "width", cohort="screen").attempts
+    heat_cap = max(set(caps).intersection(width_caps), default=caps[-1])
+    main = main[main.attempts == heat_cap]
+    examples = data.loc[data.confirmation, ["eve_count", "intercept_probability"]].drop_duplicates()
+    if examples.empty:
+        raise ValueError("stress line projection requires a confirmed X-only setting")
+    example = examples.sort_values(["eve_count", "intercept_probability"]).iloc[-1]
+    example_k, example_f = int(example.eve_count), float(example.intercept_probability)
     ks, fs = sorted(main.eve_count.unique()), sorted(main.intercept_probability.unique())
     fig, axes = plt.subplots(2, 3, figsize=(12.5, 6.6), constrained_layout=True)
     maxima = {event: rates(main, ["mode", "eve_count", "intercept_probability"], event).rate.max()
@@ -231,43 +305,50 @@ def stress_figure(summary, out):
                 ("correct_recovery", "Correct recovery", "cividis"),
                 ("exposed", "Exposed and accepted", "magma"))):
             heatmap(axes[i, j], rates(rows, ["eve_count", "intercept_probability"], event),
-                    ks, fs, f"{MODE_LABEL[mode]}\n{title}", cmap, maxima[event])
-        axis, strongest = axes[i, 2], .025
-        schedule_rows = data[(data["mode"] == mode) & (data.eve_count == 16)
-                             & np.isclose(data.intercept_probability, strongest)]
+                    ks, fs, f"{mode_label[mode]}\n{title}", cmap, maxima[event])
+        axis = axes[i, 2]
+        schedule_rows = data[(data["mode"] == mode) & (data.eve_count == example_k)
+                             & data.intercept_probability.eq(example_f)]
         for n, schedule in enumerate(SCHEDULES):
             if schedule not in set(schedule_rows.schedule):
                 continue
             row = rates(schedule_rows[schedule_rows.schedule == schedule], ["attempts"],
-                        "correct_recovery").set_index("attempts").reindex((20,100,200,500))
-            axis.errorbar((20,100,200,500), row.rate, yerr=[row.rate-row.lo, row.hi-row.rate], marker=("o","s","^","D")[n],
+                        "correct_recovery").set_index("attempts").reindex(caps)
+            axis.errorbar(caps, row.rate, yerr=[row.rate-row.lo, row.hi-row.rate], marker=("o","s","^","D")[n],
                           color=("#176B87","#BD501F","#2F7556","#6A51A3")[n], capsize=2,
                           label=SCHEDULES[schedule])
-        axis.set(title=f"Extra retransmissions · K=16, f={100*strongest:g}%\n{MODE_LABEL[mode]}",
+        axis.set(title=f"Extra retransmissions · K={example_k}, f={100*example_f:g}%\n{mode_label[mode]}",
                  xlabel="Attempt cap", ylabel="Correct recovery / attacked trials",
-                 xticks=(20,100,200,500), ylim=(0, None))
+                 xticks=caps, ylim=(0, None))
         percent(axis, maximum=max(schedule_rows.correct_recovery.sum()/schedule_rows.trials.sum(), .001))
         if i == 0:
             axis.legend(fontsize=7)
     fig.suptitle("Recovery and key exposure with X-only Eves", fontsize=14, weight="bold")
-    fig.text(.5, -.02, "Screening cohort · two-qubit blocks · Erven link noise · pooled-error detector · reject on alarm.\n"
-             "Heatmaps share a scale at 100 attempts. Lines compare four attempt caps. Counts show events/trials. Bars are 95% Wilson intervals.",
+    width = int(one_value(data, "block_qubits"))
+    fig.text(.5, -.02, f"Screening cohort · {count_word(width)}-qubit blocks · "
+             f"{noise_label(data, link=True)} · pooled-error detector · reject on alarm.\n"
+             f"Heatmaps share a scale at {heat_cap:g} attempts. Lines compare {count_word(len(caps))} attempt caps. "
+             "Counts show events/trials. Bars are 95% Wilson intervals.",
              ha="center", fontsize=8)
     save(fig, out, "x_only_stress_windows.png")
 
 
-def tradeoff_figure(summary, paired, out):
-    data = pick(summary, "stress", 200, 4096, "combined", policy=None)
-    data = erven(data[data.confirmation & x_only(data.eve_z_probabilities)
-                      & (data.block_qubits == 2) & data.eve_count.isin((4, 16))
-                      & np.isclose(data.intercept_probability, .025) & (data.detector == DETECTORS[0])])
-    paired = pick(paired, "stress", 200, 4096, "combined", policy=None)
-    paired = erven(paired[paired.confirmation & x_only(paired.eve_z_probabilities)
-                          & (paired.block_qubits == 2) & paired.eve_count.isin((4, 16))
-                          & np.isclose(paired.intercept_probability, .025) & (paired.detector == DETECTORS[0])])
-    if data.empty or paired.empty:
-        raise ValueError("combined K=4/K=16 stress confirmation rows are missing")
-    categories = [(p, k) for p in ("reject", "reset") for k in (4, 16)]
+def tradeoff_figure(summary, paired, out, manifest):
+    data = pick(summary, "stress", cohort="combined", policy=None)
+    data = data[data.confirmation & x_only(data.eve_z_probabilities) & (data.detector == DETECTORS[0])]
+    if data.empty:
+        raise ValueError("combined X-only stress confirmation rows are missing")
+    fit = max(data.fit_trials)
+    data = data[data.fit_trials == fit]
+    for column in ("attempts", "block_qubits", "intercept_probability", "q_z", "q_x"):
+        one_value(data, column)
+    paired = pick(paired, "stress", fit=fit, cohort="combined", policy=None)
+    paired = paired[paired.detector == DETECTORS[0]]
+    paired = matched_paired(data, paired)
+    backend, mode_label = backend_labels(manifest)
+    policies = [p for p in ("reject", "reset") if p in set(data.policy)]
+    eve_counts = sorted(data.eve_count.unique())
+    categories = [(p, k) for p in policies for k in eve_counts]
     labels = [f"{p.title()}\nK={k}" for p, k in categories]
     fig, axes = plt.subplots(2, 2, figsize=(10.8, 7), constrained_layout=True)
     for axis, (event, denominator, title) in zip(axes.flat[:3], (
@@ -277,14 +358,15 @@ def tradeoff_figure(summary, paired, out):
         table = rates(data, ["policy", "eve_count", "mode"], event, denominator)
         for mode, offset, color in (("ideal", -.08, "#56616B"), ("hardware_informed", .08, "#176B87")):
             rows = table[table["mode"] == mode].set_index(["policy", "eve_count"]).reindex(categories)
-            x, y = np.arange(4)+offset, rows.rate.to_numpy()
+            x, y = np.arange(len(categories))+offset, rows.rate.to_numpy()
             axis.errorbar(x, y, yerr=[y-rows.lo, rows.hi-y], fmt=MODE_MARKER[mode], color=color,
-                          capsize=2, label=MODE_LABEL[mode])
+                          capsize=2, label=mode_label[mode])
             for xx, yy, n, total in zip(x, y, rows.events, rows.total):
                 axis.annotate(f"{int(n)}/{int(total)}", (xx, yy), xytext=(0, 7),
                               textcoords="offset points", ha="right" if offset < 0 else "left",
                               va="bottom", fontsize=7, color=color)
-        axis.set(title=title, xticks=range(4), xticklabels=labels, xlim=(-.58, 3.58),
+        axis.set(title=title, xticks=range(len(categories)), xticklabels=labels,
+                 xlim=(-.58, len(categories)-.42),
                  ylim=(0, min(1.12, max(.05, table.hi.max()*1.12))))
         percent(axis, maximum=table.hi.max())
     axes[0, 0].set_ylabel("Share")
@@ -298,22 +380,28 @@ def tradeoff_figure(summary, paired, out):
     for event, marker, offset in (("accepted", "o", -.08), ("exposed", "s", .08)):
         rows = [item for item in switch if item[0] == event]
         y = [item[1] for item in rows]
-        axis.plot(np.arange(4)+offset, y, marker, label=event.title())
-        for xx, yy, item in zip(np.arange(4)+offset, y, rows):
+        axis.plot(np.arange(len(categories))+offset, y, marker, label=event.title())
+        for xx, yy, item in zip(np.arange(len(categories))+offset, y, rows):
             above = event == "accepted"
             axis.annotate(f"{int(item[2])} | {int(item[3])}", (xx, yy),
                           xytext=(0, 8 if above else -12), textcoords="offset points",
                           ha="center", va="bottom" if above else "top", fontsize=7)
     axis.axhline(0, color="#56616B", lw=.8)
-    axis.set(title="Paired outcomes · ideal-only | Fez-only",
-             ylabel="(Fez-only − ideal-only) / trials", xticks=range(4), xticklabels=labels)
+    axis.set(title=f"Paired outcomes · ideal-only | {backend}-only",
+             ylabel=f"({backend}-only − ideal-only) / trials",
+             xticks=range(len(categories)), xticklabels=labels)
     percent(axis, maximum=max(abs(np.array([item[1] for item in switch])).max(), .001))
     axis.margins(y=.15)
     axis.legend()
     axes[0, 0].legend(loc="upper left", fontsize=8)
     fig.suptitle("How rejecting or clearing alarms changes key exposure", fontsize=14, weight="bold", y=1.02)
-    fig.text(.5, -.02, "Combined 10,240-trial cohorts · X-only · two-qubit blocks · f=2.5% per Eve · "
-             "200 attempts · Erven link noise · pooled-error detector.\n"
+    fewest, most = int(data.trials.min()), int(data.trials.max())
+    trials = f"{fewest:,}" if fewest == most else f"{fewest:,}–{most:,}"
+    width = int(one_value(data, "block_qubits"))
+    f = float(one_value(data, "intercept_probability"))
+    attempts = int(one_value(data, "attempts"))
+    fig.text(.5, -.02, f"Combined {trials}-trial cohorts · X-only · {count_word(width)}-qubit blocks · "
+             f"f={100*f:g}% per Eve · {attempts:,} attempts · {noise_label(data, link=True)} · pooled-error detector.\n"
              "Counts show both exposure denominators. Bars are 95% Wilson intervals.",
              ha="center", fontsize=8)
     save(fig, out, "assignment_policy_tradeoff.png")
@@ -343,14 +431,26 @@ def secret_heat(axis, frame, event, title, cmap):
     return image
 
 
-def block_secret_figure(summary, by_secret, out):
-    data = pick(summary, ("stress", "width"), 100, 4096, "screen")
-    data = erven(data[x_only(data.eve_z_probabilities) & (data.eve_count == 4)
-                      & np.isclose(data.intercept_probability, .025)])
-    secrets = pick(by_secret, "proposal", 100, 10_000, "combined")
+def block_secret_figure(summary, by_secret, out, manifest):
+    reference_fields = ["attempts", "q_z", "q_x", "eve_count", "intercept_probability",
+                        "eve_z_probabilities", "redraw_probability"]
+    widths = pick(summary, "width", cohort="screen")
+    reference = widths[reference_fields].drop_duplicates()
+    if len(reference) != 1:
+        raise ValueError("block-width comparison requires one shared benchmark setting")
+    projection = pick(summary, ("stress", "width"), cohort="screen").merge(
+        reference, on=reference_fields,
+    )
+    data = projection[projection.fit_trials == projection.fit_trials.max()]
+    attempts = one_value(data, "attempts")
+
+    secrets = pick(by_secret, "proposal", cohort="combined")
     secrets = secrets[secrets.confirmation & (secrets["mode"] == "hardware_informed")]
     if secrets.empty:
         raise ValueError("combined proposal confirmation rows are missing from by_secret")
+    secret_fit = max(secrets.fit_trials)
+    secrets = secrets[secrets.fit_trials == secret_fit]
+    backend, mode_label = backend_labels(manifest)
     blocks = sorted(data.block_qubits.unique())
     fig, axes = plt.subplots(2, 2, figsize=(13, 7.2), constrained_layout=True)
     for axis, event, title in ((axes[0,0], "correct_recovery", "Recovery before alarm"),
@@ -362,35 +462,55 @@ def block_secret_figure(summary, by_secret, out):
                 axis.errorbar(blocks, rows.rate, yerr=[rows.rate-rows.lo, rows.hi-rows.rate],
                               marker=MODE_MARKER[mode], linestyle="-" if mode=="ideal" else "--",
                               color=COLORS[detector], alpha=.72 if mode=="ideal" else 1, capsize=2,
-                              label=f"{SHORT[detector]} · {MODE_LABEL[mode]}")
+                              label=f"{SHORT[detector]} · {mode_label[mode]}")
         axis.set(title=title, xlabel="QFT block size", ylabel="Share of attacked trials", xticks=blocks, ylim=(0,None))
         percent(axis, maximum=table.hi.max())
     for axis, event, title, cmap in ((axes[1,0], "correct_recovery", "Secret-specific recovery", "cividis"),
                                      (axes[1,1], "accepted", "Secret-specific acceptance", "magma")):
-        image = secret_heat(axis, secrets, event, f"{title} · proposal confirmation\nFez-informed counts and rates", cmap)
+        image = secret_heat(axis, secrets, event,
+                            f"{title} · proposal confirmation\n{backend}-informed counts and rates", cmap)
         bar = fig.colorbar(image, ax=axis, fraction=.03, pad=.015)
         bar.ax.yaxis.set_major_formatter(PercentFormatter(1))
     fig.legend(*axes[0,0].get_legend_handles_labels(), ncol=3, loc="upper center",
                bbox_to_anchor=(.5, 1.035), fontsize=6.5)
     fig.suptitle("Block width and repeated-secret structure", fontsize=14, weight="bold", y=1.075)
-    fig.text(.5, -.02, "Top: screening cohort, X-only K=4, f=2.5%, Erven link noise, 100 attempts.\n"
-             "Bottom: prespecified 10,240-trial proposal confirmation (2-qubit, 2% mean higher-Z noise, "
-             "K=4, P(Z)=0.1, f=2.5%, λ=1). All use the main schedule and reject on alarm. Top bars are 95% Wilson intervals.",
+    top_k = int(one_value(data, "eve_count"))
+    top_f = float(one_value(data, "intercept_probability"))
+    top_biases = json.loads(one_value(data, "eve_z_probabilities"))
+    top_basis = "X-only" if all(p == 0 for p in top_biases) else f"P(Z)={top_biases}"
+    lower_trials = int(one_value(
+        secrets.groupby(["setting_id", "detector", "mode", "schedule", "policy"],
+                        as_index=False).trials.sum(), "trials"))
+    lower_width = int(one_value(secrets, "block_qubits"))
+    lower_k = int(one_value(secrets, "eve_count"))
+    lower_f = float(one_value(secrets, "intercept_probability"))
+    lower_redraw = float(one_value(secrets, "redraw_probability"))
+    biases = json.loads(one_value(secrets, "eve_z_probabilities"))
+    if not np.allclose(biases, biases[0]):
+        raise ValueError("proposal confirmation requires a common Eve basis bias")
+    lower_noise = noise_label(secrets).replace(",", "")
+    if lower_noise == "2% mean higher Z":
+        lower_noise = "2% mean higher-Z noise"
+    fig.text(.5, -.02, f"Top: screening cohort, {top_basis} K={top_k}, f={100*top_f:g}%, "
+             f"{noise_label(data, link=True)}, {attempts:g} attempts.\n"
+             f"Bottom: prespecified {lower_trials:,}-trial proposal confirmation ({lower_width}-qubit, "
+             f"{lower_noise}, K={lower_k}, P(Z)={biases[0]:g}, f={100*lower_f:g}%, λ={lower_redraw:g}). "
+             "All use the main schedule and reject on alarm. Top bars are 95% Wilson intervals.",
              ha="center", fontsize=8)
     save(fig, out, "block_secret_structure.png")
 
 
 def main():
     args = parse_args()
-    summary, paired, by_secret = load_tables(args.input_dir)
+    summary, paired, by_secret, manifest = load_tables(args.input_dir)
     args.output_dir.mkdir(parents=True, exist_ok=True)
     plt.rcParams.update({"font.family": "DejaVu Sans", "axes.spines.top": False,
                          "axes.spines.right": False, "axes.grid": True,
                          "grid.alpha": .3, "figure.facecolor": "white"})
-    proposal_figure(summary, paired, args.output_dir)
-    stress_figure(summary, args.output_dir)
-    tradeoff_figure(summary, paired, args.output_dir)
-    block_secret_figure(summary, by_secret, args.output_dir)
+    proposal_figure(summary, paired, args.output_dir, manifest)
+    stress_figure(summary, args.output_dir, manifest)
+    tradeoff_figure(summary, paired, args.output_dir, manifest)
+    block_secret_figure(summary, by_secret, args.output_dir, manifest)
     for name in ("proposal_recovery_readout.png", "x_only_stress_windows.png",
                  "assignment_policy_tradeoff.png", "block_secret_structure.png"):
         print(args.output_dir / name)

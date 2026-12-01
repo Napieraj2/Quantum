@@ -1,4 +1,4 @@
-"""Alarm-rule fitting, replay, and compact summaries for the QFT sweep.
+"""Shared QFT alarm-rule fitting and replay, plus summaries for the sweep.
 
 The simulator deliberately lives elsewhere.  This module consumes completed
 path arrays, so the same physical trials and random alarm ties can be reused
@@ -10,15 +10,21 @@ import json
 
 import numpy as np
 
-from .qft_exchange import CHECKS_PER_ATTEMPT, _checks_per_attempt
+from .qft_exchange import CHECKS_PER_ATTEMPT, RECOVERY_CONFIDENCE, _checks_per_attempt
 
 
+# Proposal §2 sets the schedule-wide false-alarm target. The project also
+# applies the proposal's check-budget fractions to the attempt schedule.
 TARGET_FALSE_ALARM = 0.05
+FIXED_LOOK_FRACTIONS = (0.25, 0.5, 1.0)
+PROPOSAL_CHECK_BUDGETS = (20, 50, 100)
+PREPARED_STATE_DETECTOR = "Prepared-state check errors"
 DETECTOR_FIELDS = {
     "Pooled check errors": "check_errors",
     "Joint-check surprisal": "joint_score",
-    "Prepared-state check errors": "prepared_state_score",
+    PREPARED_STATE_DETECTOR: "prepared_state_score",
 }
+DETECTORS = tuple(name for name in DETECTOR_FIELDS if name != PREPARED_STATE_DETECTOR)
 POLICIES = ("reject", "reset")
 
 
@@ -30,10 +36,6 @@ class Schedule:
     looks: np.ndarray
     unit: str
     budget: int
-
-    @property
-    def trials(self):
-        return self.looks.shape[0]
 
 
 @dataclass(frozen=True)
@@ -48,10 +50,23 @@ class AlarmRule:
 
 @dataclass(frozen=True)
 class ReplayResult:
-    """Trial-level output retained for paired and stratified summaries."""
+    """When Bob first alarmed, whether he rejected the key, and whether he reset."""
 
     first_alarm: np.ndarray
     rejected: np.ndarray
+    reset: np.ndarray
+
+
+# Proposal §2 reports the first full attempt at which Eve reaches 99% confidence.
+def recovery_declarations(posterior, attempts):
+    """Return declaration attempts and guesses, using cap + 1 and -1 otherwise."""
+    confident = posterior.max(axis=-1) >= RECOVERY_CONFIDENCE
+    declared = confident.any(axis=1)
+    first = confident.argmax(axis=1)
+    attempt = np.where(declared, first + 1, attempts + 1)
+    guess = np.full(len(posterior), -1)
+    guess[declared] = posterior[declared, first[declared]].argmax(axis=1)
+    return attempt, guess
 
 
 def _field(setting, name, default=None):
@@ -81,27 +96,29 @@ def make_schedule_catalog(setting, trials, seed):
         raise ValueError("trials must be a positive integer")
     study = _field(setting, "study")
     attempts = int(_field(setting, "attempts"))
+    fixed = _percentage_looks(attempts, FIXED_LOOK_FRACTIONS)
     schedules = {}
     if study == "proposal":
-        for budget in (20, 50, 100):
+        check_cap = attempts * CHECKS_PER_ATTEMPT
+        for budget in PROPOSAL_CHECK_BUDGETS:
+            if budget > check_cap:
+                continue
             entries = (
                 ("checks_final", (budget,)),
-                ("checks_scheduled", _percentage_looks(budget, (0.25, 0.5, 1.0))),
+                ("checks_scheduled", _percentage_looks(budget, FIXED_LOOK_FRACTIONS)),
             )
             for name, looks in entries:
                 key = f"{name}_{budget}"
                 schedules[key] = Schedule(
                     name, _constant_schedule(trials, looks), "checks", budget,
                 )
-        # The primary full-session analysis checks after attempts 25, 50,
-        # and 100.  Detector arrays are per retained check in this domain.
+        # Convert whole-attempt decisions to indices in retained-check arrays.
         schedules["attempt_25_50_100"] = Schedule(
             "attempt_25_50_100",
-            _constant_schedule(trials, (100, 200, 400)), "checks", 400,
+            _constant_schedule(trials, fixed * CHECKS_PER_ATTEMPT), "checks", check_cap,
         )
         return schedules
 
-    fixed = _percentage_looks(attempts, (0.25, 0.5, 1.0))
     schedules["attempt_25_50_100"] = Schedule(
         "attempt_25_50_100",
         _constant_schedule(trials, fixed), "attempts", attempts,
@@ -160,20 +177,10 @@ def _prefixes(values):
     """Split cumulative evidence into finite sums and impossible-event counts."""
     values = _validate_increments(values)
     impossible = np.isposinf(values)
-    finite = np.where(impossible, 0.0, values)
-    zeros = np.zeros((len(values), 1))
     return (
-        np.concatenate((zeros, np.cumsum(finite, axis=1)), axis=1),
-        np.concatenate((zeros.astype(np.int64), np.cumsum(impossible, axis=1)), axis=1),
+        np.cumsum(np.where(impossible, 0.0, values), axis=1),
+        np.cumsum(impossible, axis=1),
     )
-
-
-def _window(prefix, impossible, start, stop):
-    rows = np.arange(len(prefix))
-    values = prefix[rows, stop] - prefix[rows, start]
-    has_impossible = impossible[rows, stop] > impossible[rows, start]
-    values[has_impossible] = np.inf
-    return values
 
 
 def _standardize(values, centers, scales):
@@ -181,7 +188,7 @@ def _standardize(values, centers, scales):
     centers = np.asarray(centers, dtype=float)
     scales = np.asarray(scales, dtype=float)
     delta = values - centers
-    scores = np.zeros(np.broadcast_shapes(delta.shape, centers.shape), dtype=float)
+    scores = np.zeros_like(delta, dtype=float)
     np.divide(delta, scales, out=scores, where=scales > 0)
     scores[(scales == 0) & (delta > 0)] = np.inf
     scores[(scales == 0) & (delta < 0)] = -np.inf
@@ -189,8 +196,8 @@ def _standardize(values, centers, scales):
 
 
 def _cutoff(maxima, target):
-    if not 0 < target < 1:
-        raise ValueError("target must lie strictly between zero and one")
+    if not np.isscalar(target) or not 0 < target < 1:
+        raise ValueError("target false-alarm probability must lie strictly between zero and one")
     maxima = np.asarray(maxima, dtype=float)
     rank = int(np.ceil((1 - target) * len(maxima))) - 1
     cutoff = float(np.partition(maxima, rank)[rank])
@@ -201,32 +208,43 @@ def _cutoff(maxima, target):
 
 
 def _null_moments(prefix, impossible):
-    horizon = prefix.shape[1] - 1
+    horizon = prefix.shape[1]
     centers = np.zeros(horizon)
     scales = np.zeros(horizon)
-    for length in range(1, horizon + 1):
-        values = prefix[:, length]
-        finite = impossible[:, length] == 0
+    for column in range(horizon):
+        values = prefix[:, column]
+        finite = impossible[:, column] == 0
         if finite.any():
-            centers[length - 1] = values[finite].mean()
-            scales[length - 1] = values[finite].std()
+            centers[column] = values[finite].mean()
+            scales[column] = values[finite].std()
     return centers, scales
 
 
-def _schedule_maxima(prefix, impossible, schedule, centers, scales):
-    if schedule.trials != len(prefix):
+# Proposal §2 (Napieraj and Chuang, 2026) calibrates the chance of any
+# alarm using the maximum across looks on noise-only trials.
+def fit_alarm_rule(totals, looks, target, *, moments=None, impossible=None):
+    """Fit a rule from cumulative null scores at common or per-trial looks."""
+    columns = looks - 1
+    if np.any((looks < 1) | (looks > totals.shape[1])):
+        raise ValueError("schedule look lies outside the detector horizon")
+    if looks.ndim == 2 and len(looks) != len(totals):
         raise ValueError("schedule and dataset trial counts differ")
-    maxima = np.full(len(prefix), -np.inf)
-    previous = np.zeros(len(prefix), dtype=int)
-    for looks in schedule.looks.T:
-        if np.any((looks < 1) | (looks >= prefix.shape[1])):
-            raise ValueError("schedule look lies outside the detector horizon")
-        active = looks != previous
-        values = _window(prefix, impossible, np.zeros(len(prefix), dtype=int), looks)
-        score = _standardize(values, centers[looks - 1], scales[looks - 1])
-        maxima[active] = np.maximum(maxima[active], score[active])
-        previous[active] = looks[active]
-    return maxima
+    selected = totals[:, columns] if looks.ndim == 1 else np.take_along_axis(totals, columns, axis=1)
+    if impossible is not None:
+        selected[np.take_along_axis(impossible, np.atleast_2d(columns), axis=1) > 0] = np.inf
+        moments = moments if moments is not None else _null_moments(totals, impossible)
+    if moments is not None:
+        centers, scales = moments
+    elif looks.ndim == 1:
+        # The focused study fits only common looks. Preserve the columnwise
+        # reductions of the original indexed array for cutoff ties.
+        centers, scales = np.zeros(totals.shape[1]), np.zeros(totals.shape[1])
+        centers[columns], scales[columns] = selected.mean(axis=0), selected.std(axis=0)
+    else:
+        centers, scales = totals.mean(axis=0), totals.std(axis=0)
+    maxima = _standardize(selected, centers[columns], scales[columns]).max(axis=1)
+    cutoff, tie = _cutoff(maxima, target)
+    return AlarmRule(centers, scales, cutoff, tie)
 
 
 def fit_rules(dataset, schedules, target=TARGET_FALSE_ALARM):
@@ -236,49 +254,67 @@ def fit_rules(dataset, schedules, target=TARGET_FALSE_ALARM):
         if field not in dataset:
             continue
         prefix, impossible = _prefixes(dataset[field])
-        centers, scales = _null_moments(prefix, impossible)
+        moments = _null_moments(prefix, impossible)
         for key, schedule in schedules.items():
-            maxima = _schedule_maxima(prefix, impossible, schedule, centers, scales)
-            cutoff, tie = _cutoff(maxima, target)
-            result[detector, key] = AlarmRule(centers, scales, cutoff, tie)
+            result[detector, key] = fit_alarm_rule(
+                prefix, schedule.looks, target, moments=moments, impossible=impossible,
+            )
     if not result:
         raise ValueError("dataset contains no supported detector fields")
     return result
 
 
-def _crosses(prefix, impossible, start, stop, rule, tie):
-    values = _window(prefix, impossible, start, stop)
-    length = stop - start
-    score = _standardize(values, rule.centers[length - 1], rule.scales[length - 1])
-    return (score > rule.cutoff) | ((score == rule.cutoff) & (tie < rule.tie_probability))
-
-
-def _replay_one(prefix, impossible, schedule, rule, ties, policy):
-    trials = len(prefix)
-    horizon = schedule.budget
-    first = np.full(trials, horizon + 1, dtype=int)
+# The reset policy in validation/MODEL_NOTES.md#glossary keeps the same key.
+def replay_alarm(
+    totals, looks, budget, rule, ties, *, reset=False,
+    impossible=None, tie_at_reset_look=False,
+):
+    """Apply a fitted rule, optionally clearing Bob's evidence at interim alarms."""
+    trials = len(totals)
+    first = np.full(trials, budget + 1, dtype=int)
     rejected = np.zeros(trials, dtype=bool)
-    starts = np.zeros(trials, dtype=int)
+    last_reset = np.zeros(trials, dtype=int)
+    discarded = np.zeros(trials, dtype=totals.dtype)
+    discarded_impossible = np.zeros(trials, dtype=int)
     tie_index = np.zeros(trials, dtype=int)
     previous = np.zeros(trials, dtype=int)
     rows = np.arange(trials)
-    for looks in schedule.looks.T:
-        active = (looks != previous) & ~rejected
+    if looks.ndim == 1:
+        looks = np.broadcast_to(looks, (trials, len(looks)))
+    for index, look in enumerate(looks.T, start=1):
+        active = (look != previous) & ~rejected
         if not active.any():
             continue
+        columns = look - 1
+        window = columns - last_reset
+        values = totals[rows, columns] - discarded
+        if impossible is not None:
+            counts = impossible[rows, columns]
+            values[counts > discarded_impossible] = np.inf
+        scores = _standardize(values, rule.centers[window], rule.scales[window])
         tie = ties[rows, np.minimum(tie_index, ties.shape[1] - 1)]
-        crossing = active & _crosses(prefix, impossible, starts, looks, rule, tie)
-        first[crossing] = np.minimum(first[crossing], looks[crossing])
-        final = looks == horizon
-        if policy == "reject":
-            rejected |= crossing
-        else:
+        crossing = active & (
+            (scores > rule.cutoff) | ((scores == rule.cutoff) & (tie < rule.tie_probability))
+        )
+        first[crossing] = np.minimum(first[crossing], look[crossing])
+        if reset:
+            final = look == budget
             rejected |= crossing & final
             resetting = crossing & ~final
-            starts[resetting] = looks[resetting]
-            tie_index[resetting] += 1
-        previous[active] = looks[active]
-    return ReplayResult(first, rejected)
+            last_reset[resetting] = look[resetting]
+            discarded[resetting] = totals[rows[resetting], columns[resetting]]
+            if impossible is not None:
+                discarded_impossible[resetting] = counts[resetting]
+            # The notebook comparison indexes its pre-drawn uniforms by the
+            # look that caused the reset. The sweep indexes by reset count.
+            if tie_at_reset_look:
+                tie_index[resetting] = index
+            else:
+                tie_index[resetting] += 1
+        else:
+            rejected |= crossing
+        previous[active] = look[active]
+    return ReplayResult(first, rejected, last_reset > 0)
 
 
 def replay(dataset, rules, schedules, ties, collect_reset=True):
@@ -295,9 +331,11 @@ def replay(dataset, rules, schedules, ties, collect_reset=True):
             by_detector[detector] = _prefixes(dataset[field])
     for (detector, key), rule in rules.items():
         prefix, impossible = by_detector[detector]
+        schedule = schedules[key]
         for policy in policies:
-            output[detector, key, policy] = _replay_one(
-                prefix, impossible, schedules[key], rule, ties[key], policy,
+            output[detector, key, policy] = replay_alarm(
+                prefix, schedule.looks, schedule.budget, rule, ties[key],
+                reset=policy == "reset", impossible=impossible,
             )
     return output
 

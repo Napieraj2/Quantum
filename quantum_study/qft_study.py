@@ -1,6 +1,5 @@
 """Paired QFT alarm and repeated-secret recovery study."""
 
-from dataclasses import dataclass
 import json
 from pathlib import Path
 
@@ -8,20 +7,23 @@ import numpy as np
 import pandas as pd
 
 from .qft_exchange import (
-    RECOVERY_CONFIDENCE,
     _checks_per_attempt,
     _eve_biases,
     _validate_path_settings,
     simulate_paths,
 )
+from .qft_sweep_scoring import (
+    DETECTORS,
+    FIXED_LOOK_FRACTIONS,
+    PREPARED_STATE_DETECTOR,
+    TARGET_FALSE_ALARM,
+    _percentage_looks,
+    fit_alarm_rule,
+    recovery_declarations,
+    replay_alarm,
+)
 
 
-# Proposal §2 (Napieraj and Chuang, 2026) sets the 5% false-alarm target.
-# The QFT score names and the reproducible seed are project settings.
-# See validation/MODEL_NOTES.md for the source map.
-DETECTORS = ("Pooled check errors", "Joint-check surprisal")
-PREPARED_STATE_DETECTOR = "Prepared-state check errors"
-TARGET_FALSE_ALARM = 0.05
 DEFAULT_SEED = 20261122
 
 
@@ -44,63 +46,6 @@ def load_gate_baseline(path):
     return tuple(rates), data
 
 
-# Project representation of the alarm rule fitted on noise-only trials in proposal §2.
-@dataclass(frozen=True)
-class _AlarmRule:
-    looks: np.ndarray
-    centers: np.ndarray
-    scales: np.ndarray
-    cutoff: float
-    tie_probability: float
-
-
-# Project implementation for comparing scores at different scheduled attempts.
-def _standardize(values, centers, scales):
-    delta = values - centers
-    scores = np.zeros_like(delta, dtype=float)
-    np.divide(delta, scales, out=scores, where=scales > 0)
-    scores[(scales == 0) & (delta > 0)] = np.inf
-    scores[(scales == 0) & (delta < 0)] = -np.inf
-    return scores
-
-
-# Proposal §2 targets any alarm in a noise-only trial. The simulation fits an
-# empirical cutoff and randomizes decisions tied at that cutoff.
-def _fit_cutoff(maxima, target=TARGET_FALSE_ALARM):
-    rank = int(np.ceil((1 - target) * len(maxima))) - 1
-    cutoff = float(np.partition(maxima, rank)[rank])
-    above = np.mean(maxima > cutoff)
-    tied = np.mean(maxima == cutoff)
-    tie_probability = float(np.clip((target - above) / tied, 0.0, 1.0))
-    return cutoff, tie_probability
-
-
-# Project implementation of proposal §2's schedule-wide target. Fit the rule
-# to the maximum standardized score across each noise-only trial's decisions.
-def _fit_alarm_rule(values, looks, target=TARGET_FALSE_ALARM):
-    selected = values[:, looks - 1]
-    centers = selected.mean(axis=0)
-    scales = selected.std(axis=0)
-    maxima = _standardize(selected, centers, scales).max(axis=1)
-    cutoff, tie_probability = _fit_cutoff(maxima, target)
-    return _AlarmRule(looks, centers, scales, cutoff, tie_probability)
-
-
-# Proposal §2 measures recovery before Bob's first alarm. Use the first
-# qualifying decision and mark trials without an alarm as beyond the cap.
-def _first_alarms(values, rule, tie_draws):
-    scores = _standardize(
-        values[:, rule.looks - 1], rule.centers, rule.scales
-    )
-    alarms = (scores > rule.cutoff) | (
-        (scores == rule.cutoff)
-        & (tie_draws[:, None] < rule.tie_probability)
-    )
-    has_alarm = alarms.any(axis=1)
-    first = np.argmax(alarms, axis=1)
-    return np.where(has_alarm, rule.looks[first], values.shape[1] + 1)
-
-
 # Proposal §2's cumulative schedule uses the checks collected so far.
 def _check_totals(paths):
     errors = np.cumsum(np.asarray(paths["check_errors"]), axis=1)
@@ -118,20 +63,6 @@ def _detector_statistics(paths, checks_per_attempt):
     if "prepared_state_score" in paths:
         scores[PREPARED_STATE_DETECTOR] = paths["prepared_state_score"].cumsum(axis=1)
     return scores
-
-
-# Proposal §2 reports guesses at 99% confidence. The study records the first
-# complete attempt at which Eve reaches that threshold.
-def _declarations(paths, attempts):
-    posterior = np.asarray(paths["posterior"])
-    confidence = posterior.max(axis=2)
-    guesses = posterior.argmax(axis=2)
-    reached = confidence >= RECOVERY_CONFIDENCE
-    has_declaration = reached.any(axis=1)
-    first = np.argmax(reached, axis=1)
-    declaration_attempt = np.where(has_declaration, first + 1, attempts + 1)
-    declaration_guess = guesses[np.arange(len(guesses)), first]
-    return declaration_attempt, declaration_guess
 
 
 # Project plot metric from proposal §2's 16-key posterior. Select the marginal
@@ -235,9 +166,10 @@ def _curve_rows(
     return rows
 
 
-# Adapt proposal §2's check-budget fractions to fractions of the attempt cap.
-def _percentage_looks(attempts):
-    return np.ceil(attempts * np.asarray((0.25, 0.5, 1.0))).astype(int)
+def _path_rngs(seed_sequence):
+    """Keep Bob's endpoint assignment draws out of the physical RNG stream."""
+    endpoint_seed = seed_sequence.spawn(1)[0]
+    return np.random.default_rng(seed_sequence), np.random.default_rng(endpoint_seed)
 
 
 # Project validation for the QFT notebook's range of attempt caps and block settings.
@@ -261,6 +193,7 @@ def run_qft_study(
     *,
     compare_prepared_state=False,
     readout_errors=(0.0, 0.0),
+    target_false_alarm=TARGET_FALSE_ALARM,
 ):
     """Compare QFT detectors on shared trials.
 
@@ -271,6 +204,8 @@ def run_qft_study(
     separate from the proposal's 20/50/100 retained-check factorial.
     Set ``compare_prepared_state`` to include the weighted marginal check errors.
     Use ``readout_errors`` for Bob's P(1|0) and P(0|1) assignment probabilities.
+    ``target_false_alarm`` is the chance of at least one alarm across the
+    configured looks in a noise-only trial; its default is the proposal's 5%.
     """
     _validate_study(attempts, trials, block_qubits, intercept_probability)
     eve_z_probabilities = _eve_biases(eve_z_probabilities)
@@ -278,7 +213,7 @@ def run_qft_study(
         raise ValueError("eve_z_probabilities must contain at least one basis bias")
 
     # Proposal §2 calls for independent fitting and noise-only evaluation trials.
-    looks = _percentage_looks(attempts)
+    looks = _percentage_looks(attempts, FIXED_LOOK_FRACTIONS)
     fit_root, null_root, attack_root, null_ties, attack_ties = (
         np.random.SeedSequence(seed).spawn(5)
     )
@@ -291,10 +226,18 @@ def run_qft_study(
         include_prepared_state=compare_prepared_state,
         readout_errors=readout_errors,
     )
-    fitted_null = simulate_paths(np.random.default_rng(fit_root), include_posterior=False, **common)
-    heldout_null = simulate_paths(np.random.default_rng(null_root), include_posterior=False, **common)
+    fit_rng, fit_endpoint_rng = _path_rngs(fit_root)
+    null_rng, null_endpoint_rng = _path_rngs(null_root)
+    attack_rng, attack_endpoint_rng = _path_rngs(attack_root)
+    fitted_null = simulate_paths(
+        fit_rng, endpoint_rng=fit_endpoint_rng, include_posterior=False, **common,
+    )
+    heldout_null = simulate_paths(
+        null_rng, endpoint_rng=null_endpoint_rng, include_posterior=False, **common,
+    )
     attack = simulate_paths(
-        np.random.default_rng(attack_root),
+        attack_rng,
+        endpoint_rng=attack_endpoint_rng,
         intercept_probability=intercept_probability,
         eve_z_probabilities=eve_z_probabilities,
         **common,
@@ -306,24 +249,24 @@ def run_qft_study(
     null_statistics = _detector_statistics(heldout_null, checks_per_attempt)
     attack_statistics = _detector_statistics(attack, checks_per_attempt)
     rules = {
-        detector: _fit_alarm_rule(values, looks)
+        detector: fit_alarm_rule(values, looks, target_false_alarm)
         for detector, values in fit_statistics.items()
     }
-    null_draws = np.random.default_rng(null_ties).random(trials)
-    attack_draws = np.random.default_rng(attack_ties).random(trials)
+    null_draws = np.random.default_rng(null_ties).random((trials, 1))
+    attack_draws = np.random.default_rng(attack_ties).random((trials, 1))
     false_alarms = {
-        detector: _first_alarms(
-            null_statistics[detector], rules[detector], null_draws
-        )
-        for detector in rules
+        detector: replay_alarm(
+            null_statistics[detector], looks, attempts, rule, null_draws,
+        ).first_alarm
+        for detector, rule in rules.items()
     }
     attack_alarms = {
-        detector: _first_alarms(
-            attack_statistics[detector], rules[detector], attack_draws
-        )
-        for detector in rules
+        detector: replay_alarm(
+            attack_statistics[detector], looks, attempts, rule, attack_draws,
+        ).first_alarm
+        for detector, rule in rules.items()
     }
-    declaration_attempt, declaration_guess = _declarations(attack, attempts)
+    declaration_attempt, declaration_guess = recovery_declarations(attack["posterior"], attempts)
 
     # Package proposal §3 outcomes and project acceptance metrics for the notebook.
     summaries, curves = [], []
@@ -338,4 +281,8 @@ def run_qft_study(
             alarm_first, correct, declaration_first, attempts, block_qubits,
         ))
 
-    return pd.DataFrame(summaries), pd.DataFrame(curves)
+    summary = pd.DataFrame(summaries)
+    curve = pd.DataFrame(curves)
+    summary["target_false_alarm"] = target_false_alarm
+    curve["target_false_alarm"] = target_false_alarm
+    return summary, curve

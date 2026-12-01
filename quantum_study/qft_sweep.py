@@ -22,12 +22,12 @@ import scipy
 from .qft_exchange import RECOVERY_CONFIDENCE, simulate_paired_paths
 from .qft_study import load_gate_baseline
 from . import qft_sweep_scoring as scoring
-from .qft_sweep_grid import MODES, build_settings
+from .qft_sweep_grid import MODES, PUBLISHED_RESULTS, SWEEP_PROFILES, build_settings
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "results/gate_baseline_hardware.json"
-OUTPUT = ROOT / "results/qft_readout_sweep"
+OUTPUT = PUBLISHED_RESULTS
 MAIN_SEED = 20261122
 CONFIRMATION_SEED = 20261123
 ATTACK_TRIALS = 1_024
@@ -59,15 +59,13 @@ def _paths(setting, name, purpose, trials, readout, *, attack=False, seed=MAIN_S
         redraw_probability=setting.redraw_probability if attack else 1.0,
     )
     # Eve's decision depends only on the shared transcript through each complete attempt.
-    declaration = np.full(trials, setting.attempts + 1)
-    guess = np.full(trials, -1)
     if attack:
-        posterior = simulated[MODES[0]]["posterior"]
-        confident = posterior.max(axis=-1) >= RECOVERY_CONFIDENCE
-        declared = confident.any(axis=1)
-        first = confident.argmax(axis=1)
-        declaration[declared] = first[declared] + 1
-        guess[declared] = posterior[declared, first[declared]].argmax(axis=1)
+        declaration, guess = scoring.recovery_declarations(
+            simulated[MODES[0]]["posterior"], setting.attempts,
+        )
+    else:
+        declaration = np.full(trials, setting.attempts + 1)
+        guess = np.full(trials, -1)
     for paths in simulated.values():
         paths.pop("posterior", None)
         paths["declaration"] = declaration
@@ -142,7 +140,7 @@ def _run_jobs(groups, workers, function, *shared):
 
 def _pilot_group(group, settings, readout):
     setting = max(settings, key=lambda s: (
-        len(s.eve_z_probabilities), s.redraw_probability < 1, s.intercept_probability,
+        s.eve_count, s.redraw_probability < 1, s.intercept_probability,
     ))
     name = _name_for_group(group)
     start = monotonic()
@@ -166,11 +164,12 @@ def _pilot_group(group, settings, readout):
             "estimated_group_seconds": estimate}
 
 
-def _fit(setting, name, size, data):
+def _fit(setting, name, size, data, *, target_false_alarm=scoring.TARGET_FALSE_ALARM):
     schedules = scoring.make_schedule_catalog(
         setting, size, _stable_seed(MAIN_SEED, name, f"fit-looks-{size}"),
     )
-    return {mode: scoring.fit_rules(data[mode], schedules) for mode in MODES}
+    return {mode: scoring.fit_rules(data[mode], schedules, target=target_false_alarm)
+            for mode in MODES}
 
 
 def _replay(setting, name, purpose, data, fit_plans):
@@ -222,9 +221,14 @@ def _score_attack(setting, paths, fit_plans, holdout):
     return output
 
 
-def _manifest(settings, readout, baseline):
+def _manifest(settings, readout, baseline, *, baseline_path=BASELINE,
+              target_false_alarm=scoring.TARGET_FALSE_ALARM):
     source_files = ("qft_exchange.py", "qft_study.py", "qft_sweep_grid.py")
     directory = Path(__file__).parent
+    baseline_path = baseline_path.resolve()
+    baseline_name = (baseline_path.relative_to(ROOT) if baseline_path.is_relative_to(ROOT)
+                     else baseline_path.name)
+    confirmations = sum(setting.confirmation for setting in settings)
     return {
         "study": "QFT repeated secret with paired Bob readout models",
         "main_seed": MAIN_SEED,
@@ -232,10 +236,10 @@ def _manifest(settings, readout, baseline):
         "fit_trials": {"proposal": PROPOSAL_FITS, "extensions": EXTENSION_FITS},
         "held_out_noise_trials_per_group": HOLDOUT_TRIALS,
         "recovery_confidence": RECOVERY_CONFIDENCE,
-        "any_alarm_target": scoring.TARGET_FALSE_ALARM,
+        "any_alarm_target": target_false_alarm,
         "new_hardware_jobs": 0,
         "baseline": {
-            "file": str(BASELINE.relative_to(ROOT)), "sha256": sha256(BASELINE.read_bytes()).hexdigest(),
+            "file": str(baseline_name), "sha256": sha256(baseline_path.read_bytes()).hexdigest(),
             "backend": baseline["backend"], "job_id": baseline["job_id"],
             "saved_at": baseline["saved_at"], "physical_qubit": baseline["physical_qubit"],
             "assignment_counts": {str(bit): [baseline[f"errors_{bit}"], baseline[f"shots_{bit}"]]
@@ -249,18 +253,21 @@ def _manifest(settings, readout, baseline):
         "calibration_groups": len(_group_settings(settings)),
         "physical_settings": len(settings),
         "readout_modes": MODES,
-        "attack_setting_mode_cells": 2 * len(settings),
+        "attack_setting_mode_cells": len(MODES) * len(settings),
         "paired_attack_sessions": sum(CONFIRMATION_TRIALS if s.confirmation else ATTACK_TRIALS
                                       for s in settings),
         "ordinary_attack_trials_per_cell": ATTACK_TRIALS,
         "confirmation_attack_trials_per_cell": CONFIRMATION_TRIALS,
-        "cohorts": {"screen": "1,024 trials for every setting",
-                    "combined": "Screen plus 9,216 additional trials for four prespecified settings"},
+        "cohorts": {
+            "screen": f"{ATTACK_TRIALS:,} trials for every setting",
+            "combined": (f"Screen plus {CONFIRMATION_TRIALS - ATTACK_TRIALS:,} additional "
+                         f"trials for {confirmations} prespecified settings"),
+        },
         "settings": [scoring.setting_fields(setting, compact=False) for setting in settings],
     }
 
 
-def _group_run(group, settings, readout, work, deadline):
+def _group_run(group, settings, readout, work, deadline, target_false_alarm):
     missing = [setting for setting in settings if not (work / f"{setting.setting_id}.json.gz").exists()]
     if not missing or monotonic() >= deadline:
         return len(settings) - len(missing), len(settings)
@@ -270,7 +277,7 @@ def _group_run(group, settings, readout, work, deadline):
     fit_plans = {}
     for size in fit_sizes:
         data = _paths(reference, name, f"fit-{size}", size, readout)
-        fit_plans[size] = _fit(reference, name, size, data)
+        fit_plans[size] = _fit(reference, name, size, data, target_false_alarm=target_false_alarm)
     del data
     noise = _paths(reference, name, "holdout", HOLDOUT_TRIALS, readout)
     _, holdout = _replay(reference, name, "holdout", noise, fit_plans)
@@ -310,20 +317,44 @@ def _compile_outputs(settings, work, output, manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work-dir", required=True, type=Path, help="Directory for resumable checkpoints")
-    parser.add_argument("--output", default=OUTPUT, type=Path, help="Directory for final result files")
+    parser.add_argument("--profile", choices=SWEEP_PROFILES,
+                        help="Named profile in qft_sweep_grid.py (default: published grid)")
+    parser.add_argument("--output", type=Path,
+                        help="Directory for final results (custom settings default to the checkpoint directory)")
+    parser.add_argument("--gate-baseline", type=Path,
+                        help="Saved hardware assignment-count export")
+    parser.add_argument("--target-false-alarm", type=float,
+                        help="Target noise-only probability of any alarm")
     parser.add_argument("--workers", default=4, type=int, help="Parallel calibration groups")
     parser.add_argument("--hours", default=24.0, type=float, help="Local run budget after the pilot")
-    parser.add_argument("--pilot", action="store_true", help="Time and verify 256-trial paired runs only")
+    parser.add_argument("--pilot", action="store_true",
+                        help=f"Time and verify {PILOT_TRIALS}-trial paired runs only")
     args = parser.parse_args()
     if args.workers < 1 or args.hours <= 0:
         parser.error("--workers and --hours must be positive")
 
-    readout, baseline = load_gate_baseline(BASELINE)
-    settings = build_settings()
+    profile = SWEEP_PROFILES.get(args.profile, {})
+    baseline_path = args.gate_baseline or (ROOT / profile.get("gate_baseline", BASELINE))
+    target = args.target_false_alarm
+    if target is None:
+        target = profile.get("target_false_alarm", scoring.TARGET_FALSE_ALARM)
+    if not 0 < target < 1:
+        parser.error("--target-false-alarm must be between zero and one")
+
+    try:
+        settings = build_settings(args.profile)
+    except (KeyError, TypeError, ValueError) as error:
+        parser.error(f"Invalid sweep settings: {error}")
+    readout, baseline = load_gate_baseline(baseline_path)
+    if baseline["source"] != "hardware":
+        parser.error("--gate-baseline must be a hardware export")
     groups = _group_settings(settings)
     work = args.work_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
-    manifest = _manifest(settings, readout, baseline)
+    manifest = _manifest(settings, readout, baseline, baseline_path=baseline_path,
+                         target_false_alarm=target)
+    if args.profile:
+        manifest["profile"] = args.profile
     plan_fingerprint = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     if args.pilot:
         pilot_started = monotonic()
@@ -358,16 +389,22 @@ def main():
     plan_fingerprint = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
     run_dir = work / plan_fingerprint[:16]
     run_dir.mkdir(exist_ok=True)
+    using_default_inputs = (
+        args.profile is None and baseline_path.resolve() == BASELINE
+        and target == scoring.TARGET_FALSE_ALARM
+    )
+    output = args.output or (OUTPUT if using_default_inputs else run_dir / "results")
     start = monotonic()
     done = 0
     for group, counts in _run_jobs(groups, args.workers, _group_run, readout, run_dir,
-                                   start + args.hours * 3_600):
+                                   start + args.hours * 3_600, target):
         print(f"{_name_for_group(group)} finished {counts[0]}/{counts[1]} settings", flush=True)
         done += counts[0]
     if done != len(settings):
         raise SystemExit(f"Completed {done}/{len(settings)} settings. Resume using the same --work-dir.")
-    _compile_outputs(settings, run_dir, args.output, manifest)
+    _compile_outputs(settings, run_dir, output, manifest)
     print(f"Finished {done} paired settings in {(monotonic() - start) / 60:.1f} minutes", flush=True)
+    print(f"Results saved to {output}", flush=True)
 
 
 if __name__ == "__main__":

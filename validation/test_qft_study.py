@@ -2,13 +2,15 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from pandas.testing import assert_frame_equal
 
+import quantum_study.qft_alarm as qft_alarm_module
+import quantum_study.qft_study as qft_study_module
 from quantum_study.qft_alarm import (
     _look_schedules,
-    _replay_alarms,
     run_qft_alarm_comparison,
 )
 from quantum_study.qft_exchange import (
@@ -25,12 +27,20 @@ from quantum_study.qft_exchange import (
     simulate_paths,
 )
 from quantum_study.qft_study import (
+    FIXED_LOOK_FRACTIONS,
     PREPARED_STATE_DETECTOR,
     _curve_rows,
-    _declarations,
     _study_rows,
     load_gate_baseline,
     run_qft_study,
+)
+from quantum_study.qft_sweep_scoring import (
+    AlarmRule,
+    Schedule,
+    fit_rules,
+    recovery_declarations,
+    replay,
+    replay_alarm,
 )
 
 
@@ -98,6 +108,7 @@ class QFTStudyTests(unittest.TestCase):
                 load_gate_baseline(path)
 
     def test_random_alarm_looks_include_the_end_and_vary_by_session(self):
+        self.assertEqual(FIXED_LOOK_FRACTIONS, (0.25, 0.5, 1.0))
         schedules = _look_schedules(np.random.default_rng(17), 64, 100, (2, 4))
         self.assertTrue((schedules["Percentage"] == [25, 50, 100]).all())
         random = schedules["Random"]
@@ -108,23 +119,110 @@ class QFTStudyTests(unittest.TestCase):
             self.assertTrue((np.diff(interim) > 0).all())
         self.assertEqual(set((random < 100).sum(axis=1) + 1), {2, 3, 4})
 
+    def test_alarm_target_and_uniform_eve_basis_are_reported(self):
+        target = 0.2
+        summary, curves = run_qft_study(
+            attempts=4, trials=8, block_qubits=2, intercept_probability=0.1,
+            target_false_alarm=target, seed=11,
+        )
+        np.testing.assert_array_equal(summary["target_false_alarm"], target)
+        np.testing.assert_array_equal(curves["target_false_alarm"], target)
+
+        comparison = run_qft_alarm_comparison(
+            attempts=4, trials=8, block_qubits=2, intercept_probability=0.1,
+            coalition_sizes=(1,), random_look_range=(2, 2), eve_p_z=0.7,
+            target_false_alarm=target, seed=13,
+        )
+        np.testing.assert_array_equal(comparison["target_false_alarm"], target)
+        np.testing.assert_array_equal(comparison["eve_p_z"], 0.7)
+
+        with self.assertRaises(ValueError):
+            run_qft_alarm_comparison(
+                attempts=4, trials=8, coalition_sizes=(1,),
+                random_look_range=(2, 2), eve_p_z=1.1,
+            )
+
+    def test_endpoint_assignment_rng_does_not_change_eves_seeded_path(self):
+        def study_posterior(readout_errors):
+            captured = []
+
+            def record(rng, **kwargs):
+                self.assertIsNot(kwargs["endpoint_rng"], rng)
+                paths = simulate_paths(rng, **kwargs)
+                if kwargs.get("intercept_probability", 0) > 0:
+                    captured.append(paths["posterior"].copy())
+                return paths
+
+            with patch.object(qft_study_module, "simulate_paths", side_effect=record):
+                qft_study_module.run_qft_study(
+                    attempts=5, trials=16, block_qubits=2,
+                    intercept_probability=0.3, seed=17,
+                    readout_errors=readout_errors,
+                )
+            self.assertEqual(len(captured), 1)
+            return captured[0]
+
+        def alarm_posterior(readout_errors):
+            captured = []
+
+            def record(rng, **kwargs):
+                self.assertIsNot(kwargs["endpoint_rng"], rng)
+                paths = simulate_paths(rng, **kwargs)
+                if kwargs.get("intercept_probability", 0) > 0:
+                    captured.append(paths["posterior"].copy())
+                return paths
+
+            with patch.object(qft_alarm_module, "simulate_paths", side_effect=record):
+                qft_alarm_module.run_qft_alarm_comparison(
+                    attempts=5, trials=16, block_qubits=2,
+                    intercept_probability=0.3, coalition_sizes=(1,),
+                    random_look_range=(2, 2), seed=19,
+                    readout_errors=readout_errors,
+                )
+            self.assertEqual(len(captured), 1)
+            return captured[0]
+
+        for capture in (study_posterior, alarm_posterior):
+            np.testing.assert_array_equal(
+                capture((0.0, 0.0)), capture((0.2, 0.3)),
+            )
+
     def test_interim_alarm_reset_uses_only_checks_from_the_new_window(self):
         totals = np.array([[2, 5, 5, 5], [0, 0, 0, 6], [0, 5, 9, 14], [0, 0, 0, 0]])
         looks = np.array([[2, 4, 4, 4], [1, 3, 4, 4], [2, 3, 4, 4], [1, 2, 3, 4]])
-        rule = (np.arange(1, 5), np.ones(4), 1.0, 0.0)
-        first, reset, final = _replay_alarms(totals, looks, rule, np.ones((4, 4)))
-        np.testing.assert_array_equal(first, [2, 4, 2, 5])
-        np.testing.assert_array_equal(reset, [True, False, True, False])
-        np.testing.assert_array_equal(final, [False, True, True, False])
+        rule = AlarmRule(np.arange(1, 5), np.ones(4), 1.0, 0.0)
+        result = replay_alarm(totals, looks, 4, rule, np.ones((4, 4)), reset=True)
+        np.testing.assert_array_equal(result.first_alarm, [2, 4, 2, 5])
+        np.testing.assert_array_equal(result.reset, [True, False, True, False])
+        np.testing.assert_array_equal(result.rejected, [False, True, True, False])
 
     def test_cutoff_tie_draw_restarts_only_after_a_reset(self):
-        looks = np.array([[1, 2, 4], [1, 2, 4]])
-        ties = np.array([[0.1, 0.9, 0.1], [0.9, 0.1, 0.1]])
-        rule = (np.zeros(4), np.zeros(4), 0.0, 0.5)
-        first, reset, final = _replay_alarms(np.zeros((2, 4)), looks, rule, ties)
-        np.testing.assert_array_equal(first, [1, 5])
-        np.testing.assert_array_equal(reset, [True, False])
-        np.testing.assert_array_equal(final, [False, False])
+        looks = np.array([1, 2, 4])
+        totals = np.array([[0, 0, 0, 0], [0, 0, 0, 0], [0, 1, 1, 1]])
+        ties = np.array([[0.1, 0.9, 0.1], [0.9, 0.1, 0.1], [0.9, 0.9, 0.1]])
+        rule = AlarmRule(np.zeros(4), np.zeros(4), 0.0, 0.5)
+        notebook = replay_alarm(
+            totals, looks, 4, rule, ties, reset=True, tie_at_reset_look=True,
+        )
+        sweep = replay_alarm(totals, looks, 4, rule, ties, reset=True)
+        for result in (notebook, sweep):
+            np.testing.assert_array_equal(result.first_alarm, [1, 5, 2])
+            np.testing.assert_array_equal(result.reset, [True, False, True])
+        np.testing.assert_array_equal(notebook.rejected, [False, False, True])
+        np.testing.assert_array_equal(sweep.rejected, [False, False, False])
+
+    def test_reset_discards_impossible_events_from_previous_windows(self):
+        schedules = {
+            "fixed": Schedule("fixed", np.tile([1, 4], (2, 1)), "attempts", 4),
+        }
+        rules = fit_rules({"joint_score": np.zeros((2, 4))}, schedules)
+        attack = {"joint_score": np.array([[np.inf, 0, 0, 0], [np.inf, 0, 0, np.inf]])}
+        results = replay(attack, rules, schedules, {"fixed": np.ones((2, 2))})
+        rejected = results["Joint-check surprisal", "fixed", "reject"]
+        reset = results["Joint-check surprisal", "fixed", "reset"]
+        np.testing.assert_array_equal(rejected.rejected, [True, True])
+        np.testing.assert_array_equal(reset.first_alarm, [1, 1])
+        np.testing.assert_array_equal(reset.rejected, [False, True])
 
     def test_return_only_records_do_not_reveal_the_message(self):
         for qubits in (2, 4):
@@ -537,7 +635,7 @@ class QFTStudyTests(unittest.TestCase):
                 intercept_probability=1.0, eve_z_probabilities=(0.0,),
             )
             paths = simulate_paths(np.random.default_rng(17), **settings)
-            declarations, _ = _declarations(paths, attempts)
+            declarations, _ = recovery_declarations(paths["posterior"], attempts)
             early_trials = np.flatnonzero(declarations < attempts)
             self.assertGreater(len(early_trials), 0)
             for trial in early_trials:

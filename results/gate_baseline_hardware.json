@@ -3,9 +3,9 @@
   "backend": "ibm_fez",
   "physical_qubit": 0,
   "shots_0": 8192,
-  "errors_0": 100,
+  "errors_0": 91,
   "shots_1": 8192,
-  "errors_1": 192,
-  "saved_at": "2026-12-01T17:56:52.638394Z",
-  "job_id": "dc7gk62nj2vs73dofb40"
+  "errors_1": 187,
+  "saved_at": "2026-12-01T22:26:22.982430Z",
+  "job_id": "dc7ki54qtr3c73bcns10"
 }

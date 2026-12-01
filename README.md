@@ -27,7 +27,7 @@ BB84 and QFT start with the Erven reference noise rates. The BB84 notebook offer
 
 The block-size comparison covers 1, 2, 4, 8, and 16 qubits per block. All five settings carry the same four-bit secret. The 16-qubit block uses twelve hidden checks per attempt, compared with four checks at the other sizes. [Comparison plot](results/qft_block_sizes/comparison.png) · [Counts and settings](results/qft_block_sizes/comparison.csv)
 
-From the repo root, run `python qkd_connect.py` with your local `apikey.json` beside it. Then open the gate notebook and choose **Run All**. The notebook loads your saved account and submits to `ibm_fez`. [Account setup script](qkd_connect.py) · [Gate baseline](Gate_Baseline.ipynb)
+From the repo root, run `python qkd_connect.py` with your local `apikey.json` beside it. Then open the gate notebook and choose **Run All**. The notebook loads your saved account and submits to the backend named in `QPU`, which defaults to `ibm_fez`. [Account setup script](qkd_connect.py) · [Gate baseline](Gate_Baseline.ipynb)
 
 After a hardware run, set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook. It reads `results/gate_baseline_hardware.json` to model Bob's measurement errors and recalibrate his alarms. For a local test, set `RUN_MODE = "ideal"` in the gate notebook and point `GATE_BASELINE_FILE` in the repeated-secret notebook at `results/gate_baseline_aer.json`. [Repeated-secret notebook](QFT_Repeated_Secret.ipynb)
 

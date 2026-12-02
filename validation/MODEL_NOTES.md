@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 1 | Circuit probabilities | **Complete for simulation.** The exchange computes the noise-only check-pattern probabilities for two- and four-qubit blocks. Full-density and ideal-decoder tests provide independent checks. [Exchange](../quantum_study/qft_exchange.py) · [Exchange validation](test_qft_study.py) · [Decoder validation](test_qft_decoder.py) |
 | 2 | BB84 power and false alarms | **Complete for the detector comparison.** The saved grid covers QBER, U2, and U4 on shared trials, both alarm schedules, true rates, repeated fits, and the normal approximation for a single final decision. The 400,000-round control verifies `f/4`. Ian Chuang's exact calculation checks the fixed-count, known-rate case. [BB84 detector comparison](../README.md#bb84-detector-comparison) · [BB84 notebook](../BB84.ipynb) · [Exact BB84 power](#exact-bb84-power-check) |
-| 3 | QFT recovery | **Known-rate prepared-state comparison complete.** The paired sweep compares all three detectors across 1,080 settings with ideal and Fez-informed readout. Saved rows cover 20, 50, and 100 retained checks with final and scheduled decisions. The report leads with the 100-attempt comparison. Validation checks recovery and alarm order given the posterior. [Paired sweep](../README.md#paired-qft-readout-sweep) · [Sweep counts](../results/qft_readout_sweep/summary.csv.gz) · [Validation](test_qft_study.py) |
+| 3 | QFT recovery | **Known-rate prepared-state comparison complete.** The paired sweep compares all three detectors across 1,080 settings with ideal and Fez-based readout. Saved rows cover 20, 50, and 100 retained checks with final and scheduled decisions. The report leads with the 100-attempt comparison. Validation checks recovery and alarm order given the posterior. [Paired sweep](../README.md#paired-qft-readout-sweep) · [Sweep counts](../results/qft_readout_sweep/summary.csv.gz) · [Validation](test_qft_study.py) |
 | 4 | Noise, schedules, and hardware | **Simulation and hardware benchmark complete.** The saved grid covers all ten noise profiles, both redraw probabilities, and the retained-check schedules. The follow-up compares fixed and random decisions and resets. The `ibm_fez` job supplies single-qubit assignment counts and two- and four-qubit inverse-QFT decoder measurements. [Earlier QFT sweeps](../README.md#earlier-qft-studies) · [Hardware baseline](../results/gate_baseline_hardware.json) · [Hardware decoder](../results/qft_decoder_hardware.json) |
 | 5 | Figures, costs, and report | **Complete for the modeled settings.** The report covers the detector, timing, hardware, and cost comparisons. The QFT cost table counts qubits sent on both legs. The BB84 cost export gives mean retained checks and expected signals sent, including discards. [Report PDF](../report/Final_Report.pdf) · [LaTeX source](../report/Final_Report.tex) · [BB84 cost counts](../results/bb84_stopping_costs.csv) |
 | 6 | Presentation and rehearsal | **Outside the checked-in work.** Completion of the presentation and rehearsal is unverified. |
@@ -113,7 +113,7 @@ python validation/independent_bb84_validation.py --match-false-alarm --output-di
 
 ## Fixed channel-noise profiles
 
-Each BB84 and QFT simulation setting holds its channel error probabilities fixed across trials and attempts. The reference values `(0.002, 0.038)` come from errors inferred from entangled-photon source visibility. The QFT model uses them as illustrative Pauli probabilities on each leg. The Fez-informed QFT simulations also apply fixed assignment probabilities at Bob. An interim alarm reset clears Bob's accumulated evidence. [Erven et al., §4](https://arxiv.org/abs/0901.0960v2) · [Channel-drift future work](../future_work/qft_channel_drift.py)
+Each BB84 and QFT simulation setting holds its channel error probabilities fixed across trials and attempts. The reference values `(0.002, 0.038)` come from errors inferred from entangled-photon source visibility. The QFT model uses them as illustrative Pauli probabilities on each leg. The Fez-based QFT simulations also apply fixed assignment probabilities at Bob. An interim alarm reset clears Bob's accumulated evidence. [Erven et al., §4](https://arxiv.org/abs/0901.0960v2) · [Channel-drift future work](../future_work/qft_channel_drift.py)
 
 ## Prepared-state comparison in QFT
 
@@ -123,14 +123,18 @@ The focused notebook compares the scores on shared trials. The paired sweep exte
 
 ### QFT sweep uncertainty
 
+Table 1 filters `results/qft_readout_sweep/summary.csv.gz` to `study=proposal`, `cohort=screen`, `policy=reject`, `attempts=100`, `schedule=attempt_25_50_100`, `retained_check_budget=400`, and `fit_trials=10000`. Group the 6,480 selected rows by `detector` and `mode` and sum `correct_recovery` and `trials`. Each group has 1,080 settings and 1,105,920 attacked sessions. For noise-only rates, deduplicate `block_qubits`, `q_z`, and `q_x` within each detector and mode before summing `noise_alarm_count` and `noise_trials`. The 20 distinct groups give 81,920 noise-only sessions per table cell. [Sweep summary](../results/qft_readout_sweep/summary.csv.gz)
+
+The 400-check filter fixes decisions at attempts 25, 50, and 100. Shorter budgets and final-only rules use separate rows. The headline excludes all follow-up settings and the `combined` confirmation cohort. If the cohort filter is omitted, the prepared-state totals become 400 (ideal) and 317 (Fez-based) instead of 144 and 118, because `combined` includes its setting's initial 1,024 sessions again. The 1,000- and 10,000-session cutoffs also replay the same paths, so their counts have separate denominators. The two-Eve, 10,240-session result is a focused confirmation at one setting.
+
 The archive gives the outcome overlap between readout modes within each detector. To cover contrasts between detectors, the audit bounds all 42 recovery proportions simultaneously, then subtracts the appropriate upper and lower endpoints. It uses one-sided non-identically distributed Bernoulli bounds with tail probability $0.05/84$. This covers contrasts despite shared attack paths across rules. It assumes independent sessions within each comparison and fixes the equally weighted grid, fitted cutoffs, and readout model. [Bernoulli bounds, Appendix IV](https://arxiv.org/abs/2410.04095) · [Audit](qft_sweep_uncertainty.py)
 
-For the headline schedule, prepared-state minus pooled recovery is 68.7 [8.3, 129.1] per million under ideal readout and 26.2 [−34.4, 86.8] under Fez-informed readout. Prepared-state minus joint recovery is 76.9 [18.0, 135.6] and 26.2 [−34.4, 86.8], respectively. Both joint-minus-pooled intervals include zero. The 1,000-session fit yields the same qualitative result. Both fits use the same attack and held-out noise paths. Confirmatory ranking requires a prespecified grid and independent fits at comparable false-alarm rates.
+For the headline schedule, prepared-state minus pooled recovery is 68.7 [8.3, 129.1] per million under ideal readout and 26.2 [−34.4, 86.8] under Fez-based readout. Prepared-state minus joint recovery is 76.9 [18.0, 135.6] and 26.2 [−34.4, 86.8], respectively. Both joint-minus-pooled intervals include zero. The 1,000-session fit yields the same qualitative result. Both fits use the same attack and held-out noise paths. Confirmatory ranking requires a prespecified grid and independent fits at comparable false-alarm rates.
 
-With the 10,000-session fit, aggregate false-alarm intervals include 5% in all 42 cells. Holm correction across 840 exact binomial group tests identifies four departures, including the headline pooled and joint rules on the four-qubit noiseless link with Fez-informed assignment. The experiment sets a nominal target. A practical tolerance would need a separate criterion. The audit below reports results conditional on each fit size in a separate family.
+With the 10,000-session fit, aggregate false-alarm intervals include 5% in all 42 cells. The 120 headline group-rule-readout estimates range from 4.004% (164/4,096, pointwise exact 95% interval 3.424–4.650%) to 6.592% (270/4,096, interval 5.851–7.395%). The simultaneous intervals for these selected extremes are 3.008–5.197% and 5.303–8.065%. The estimates are 1.00 percentage point below and 1.59 above the target. Of the 120 estimates, 97 (80.83%) lie in the descriptive 4.5–5.5% band. The 1,000-session fit has 70 of 120 (58.33%) in the band. Holm correction across 840 exact binomial group tests for the 10,000-session fit identifies four departures, including two in the headline schedule. [Headline group intervals](results/qft_headline_false_alarms.csv)
 
 ```bash
-python -m validation.qft_sweep_uncertainty
+python -m validation.qft_sweep_uncertainty --headline-calibration-csv validation/results/qft_headline_false_alarms.csv
 python -m validation.qft_sweep_uncertainty --fit-trials 1000
 ```
 
@@ -154,7 +158,7 @@ The notebook's X–X and H–H bars show single-qubit round trips. The report's 
 
 The proposal used two- and four-qubit blocks. The notebook also runs one-, eight-, and sixteen-qubit blocks. Sizes 1–8 send four payload bits and four fresh check bits per attempt, for 16 qubit transmissions counting both legs. The one-qubit layout randomly selects four dedicated check blocks each attempt. A disturbance to a payload block cannot propagate to a separate check block. The eight-qubit layout puts the entire payload and all four checks in one block. The 16-qubit layout puts four payload bits and twelve fresh checks in one block, for 32 qubit transmissions counting both legs. Its results reflect the larger block and the larger check budget together. All layouts use the same link noise and ideal circuit operations. [Notebook settings](../QFT_Repeated_Secret.ipynb)
 
-At 16 qubits the simulator samples the decoded word one bit at a time using conditional Fourier probabilities. The ideal-readout joint score sums over the sixteen output words consistent with Bob's observed checks. With Fez-informed readout, the simulator uses Fourier interpolation to marginalize over the latent decoded words and their noisy readout. The prepared-state score uses interpolated bit marginals, adjusted for readout when applicable. The validation test compares the Fourier calculations against enumeration of all 65,536 outputs. [Exchange implementation](../quantum_study/qft_exchange.py) · [Validation](test_qft_study.py)
+At 16 qubits the simulator samples the decoded word one bit at a time using conditional Fourier probabilities. The ideal-readout joint score sums over the sixteen output words consistent with Bob's observed checks. With Fez-based readout, the simulator uses Fourier interpolation to marginalize over the latent decoded words and their noisy readout. The prepared-state score uses interpolated bit marginals, adjusted for readout when applicable. The validation test compares the Fourier calculations against enumeration of all 65,536 outputs. [Exchange implementation](../quantum_study/qft_exchange.py) · [Validation](test_qft_study.py)
 
 The earlier block-size comparison uses 4,096 trials per batch for each size, a cap of 100 attempts, and alarm decisions at attempts 25, 50, and 100. Bob discards the key on any alarm. Four Eves each intercept with probability 2.5% per qubit per leg and choose Z with probability 0.1 on fresh basis draws. The noise rates are `(q_z, q_x) = (0.038, 0.002)` and the seed is `20261122`. The plot shows 95% Wilson intervals. The CSV records check and payload counts and exposure among accepted keys. [Comparison plot](../results/qft_block_sizes/comparison.png) · [Counts and settings](../results/qft_block_sizes/comparison.csv)
 
@@ -165,10 +169,10 @@ sessions in total. It uses two-qubit blocks, 100 attempts, four Eves with 2.5%
 interception each, Eve's Z probability of 0.1, fresh basis draws, and link rates
 `(q_z, q_x) = (0.038, 0.002)`. Bob checks at attempts 25, 50, and 100 and rejects
 on alarm. The prepared-state detector's observed accepted counts range from
-74 to 119 per secret with ideal readout and from 40 to 85 with Fez-informed
+74 to 119 per secret with ideal readout and from 40 to 85 with Fez-based
 readout. A Pearson test of accepted and unaccepted counts across the 16 secrets
 suggests acceptance varies with the secret in this setting (ideal readout
-`p ≈ 0.0011`, Fez-informed `p ≈ 2.3 × 10⁻⁶`). This is an exploratory result
+`p ≈ 0.0011`, Fez-based `p ≈ 2.3 × 10⁻⁶`). This is an exploratory result
 at a fixed link setting and calibration size of 10,000. [Counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
 
 ## First bounds on Eve's information
@@ -183,7 +187,19 @@ A lower bound follows from the first attempt alone. The rotation on the first qu
 
 The upper bound tightens by enumerating the check layouts, disclosed values, and qubit positions. In each case find the smallest and largest probabilities $a,b$ of equal X outcomes among the block words consistent with the disclosed checks. Maximize $h_2((1-u)a+ub)-(1-u)h_2(a)-uh_2(b)$ over $0\le u\le1$ to bound what the next pair can reveal under any prior. Averaging these capacities over the layouts, values, and positions replaces $C$ in the upper bound. At $q_x=0.038$ the averages are 0.34427 bits for two-qubit blocks and 0.39203 bits for four-qubit blocks.
 
-For the notebook's default two-qubit, two-Eve settings, the chance of an X pair on a signal is 0.00060941 during interception. At 100 attempts the lower bound is **0.00093 bits**, the loose upper bound is **0.374 bits**, and the layout-aware upper bound is **0.168 bits**. The full-cap transcript estimate is **0.166 bits** with a Monte Carlo standard error of **0.0052 bits**, based on 4,096 trials with seed `7120`. Recovery before alarm and exposure among accepted keys use the separate definitions and denominators above. An information analysis conditioned on acceptance would use $H(K\mid\text{accept})$ and account for any public messages about Bob's decision.
+For the notebook's default two-qubit, two-Eve settings, the chance of an X pair on a signal is 0.00060941 during interception. At 100 attempts the lower bound is **0.00093 bits**, the loose upper bound is **0.374 bits**, and the layout-aware upper bound is **0.168 bits**. The full-cap transcript estimate is **0.166 bits** with a Monte Carlo standard error of **0.0052 bits**, based on 4,096 trials with seed `7120`. It uses the full-cap transcript definition above.
+
+### Information by public outcome
+
+The separate outcome analysis replays the 10,240-session mixed two-Eve confirmation at the 99% declaration threshold. Bob uses pooled checks and rejects on alarm at attempt 25, 50, or 100. The analysis treats the alarm time, acceptance, or rejection due to key mismatch as public. Eve's transcript includes disclosures through that outcome's attempt and ends at the first alarm for rejected sessions. The simulation checks final key equality directly. A concrete key-confirmation protocol could disclose additional information.
+
+Let $O$ be the public outcome and $T_O$ the transcript up to its stopping attempt. For each outcome $o$, the predictive lower bound on $I(K;T_O\mid O=o)$ is $H(K\mid O=o)+\mathbb E[\log_2 q(K\mid T_O)\mid O=o]$, where $q$ is Eve's original modeled posterior. The analysis evaluates $q$ at the true simulated key. The bound follows because the true outcome-conditioned posterior minimizes expected log loss. The within-outcome key entropy upper-bounds the conditional information. Stratified bootstrap intervals describe Monte Carlo uncertainty with the fitted alarm rule held fixed. [Outcome counts and estimates](results/qft_conditional_information.csv)
+
+Among the 1,844 ideal-readout acceptances, the predictive lower estimate is **0.140 bits**. Among the 2,169 Fez-based acceptances, it is **0.151 bits**. The full-cap 0.166-bit estimate above addresses a different transcript and population. The public outcome alone gives descriptive plug-in estimates of 0.0039 and 0.0048 bits, respectively. These small estimates include finite-sample bias. Zero declarations by the 99% rule can coexist with measurable partial information. [Outcome results](results/qft_conditional_information.csv)
+
+```bash
+python validation/qft_conditional_information.py
+```
 
 ## QFT research direction
 

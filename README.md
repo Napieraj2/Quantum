@@ -33,13 +33,13 @@ The study extends the two-pass QFT exchange to fixed Pauli noise on both legs, c
 
 The sweep uses **1,251 attack settings** and **1,317,888 matched sessions per readout model**. Each setting tests all 16 four-bit secrets equally. The proposal grid uses 2- and 4-qubit blocks, 1–4 Eves, 0.5–2.5% interception per Eve per qubit per leg, and ten link noise profiles. Extensions reach 16 Eves, 5% interception, 500 attempts, and 16 qubits per block. Each session reuses the same value with fresh hidden checks and private phases. [Exact settings and run provenance](results/qft_readout_sweep/manifest.json)
 
-Both readout models share the link noise, interception records, and Eve's declaration. The Fez-informed model applies the saved qubit-0 assignment probabilities independently to Bob's decoded bits. Bob's three detectors are fitted separately in each mode to target a 5% chance of any noise-only alarm, with randomized decisions at exact cutoff ties. The sweep is a simulation using assignment probabilities from the separate hardware benchmark below.
+Both readout models share the link noise, interception records, and Eve's declaration. The Fez-based model applies the saved qubit-0 assignment probabilities independently to Bob's decoded bits. Bob's three detectors are fitted separately in each mode to target a 5% chance of any noise-only alarm, with randomized decisions at exact cutoff ties. The sweep is a simulation using assignment probabilities from the separate hardware benchmark below.
 
 ### Readout changes the detector comparison
 
 ![Proposal recovery counts and held-out false alarms for pooled, joint, and prepared-state checks under both readout models.](report/figures/proposal_recovery_readout.png)
 
-The prepared-state rule yielded the most observed recoveries before alarm in the exploratory grid for both readout models. The main comparison weights 1,080 settings equally and checks at attempts 25, 50, and 100 (100, 200, and 400 retained checks). Each detector and readout model uses 1,105,920 attacked sessions and 81,920 distinct noise-only sessions across 20 calibration groups. A recovery counts when Eve correctly declares the secret before Bob's first alarm, or by the cap if Bob raises none.
+The prepared-state rule yielded the most observed Eve recoveries before alarm in the exploratory grid for both readout models. The main comparison weights 1,080 settings equally and uses the initial screening cohort, 10,000-session fits, and immediate rejection at checks on attempts 25, 50, and 100. Each detector and readout model uses 1,105,920 attacked sessions and 81,920 distinct noise-only sessions across 20 calibration groups. A recovery counts when Eve correctly declares the secret before Bob's first alarm, or by the cap if Bob raises none. [Exact Table 1 row filter](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
 
 | Detector | Total recoveries, ideal / Fez | Recovery in one mode, ideal only / Fez only | False-alarm rate, ideal / Fez |
 | --- | ---: | ---: | ---: |
@@ -47,13 +47,15 @@ The prepared-state rule yielded the most observed recoveries before alarm in the
 | Joint-check surprisal | 59 / 89 | 6 / 36 | 4.99% / 5.07% |
 | Prepared-state check errors | 144 / 118 | 40 / 14 | 5.12% / 5.01% |
 
-The simultaneous 95% intervals for the prepared-state rule's excess recoveries over the other two rules exclude zero under ideal readout and include zero under Fez-informed readout. These intervals condition on the tested grid and fitted rules. Individual groups had 4.00–6.59% false alarms. Two rules in the same calibration group exceeded 5% after correction across the proposal tests. The separate two-Eve mixed-basis confirmation recorded **0/10,240** recoveries before alarm per detector and mode. [Uncertainty analysis](validation/MODEL_NOTES.md#qft-sweep-uncertainty) · [Paired outcome counts](results/qft_readout_sweep/paired.csv.gz)
+The simultaneous 95% intervals for the prepared-state rule's excess recoveries over the other two rules exclude zero under ideal readout and include zero under Fez-based readout. These intervals condition on the tested grid and fitted rules. Individual groups had 4.00–6.59% false alarms, and 97 of 120 group-rule-readout estimates were within 4.5–5.5%. Two rules in the same group exceeded 5% after correction. The focused two-Eve confirmation recorded **0/10,240** recoveries per detector and mode. [Group calibration intervals](validation/results/qft_headline_false_alarms.csv) · [Uncertainty analysis](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
+
+The focused two-Eve replay conditions on Bob's public outcome and uses only Eve's records through the decision. Among accepted sessions, it estimates predictive leakage lower bounds of 0.140 bits under ideal readout and 0.151 bits under Fez-based readout. [Outcome analysis](validation/MODEL_NOTES.md#information-by-public-outcome)
 
 ### Later checks give Eve more time
 
 This stress comparison uses two-qubit blocks, the fixed rates adapted from Erven's source-visibility estimates, pooled check errors, **16 X-only Eves** with **2.5% interception per Eve per signal per leg**, and a **200-attempt** cap. Each cell counts correct recovery before Bob's first alarm out of the same 10,240 attacked sessions. [Reference rates](https://arxiv.org/abs/0901.0960)
 
-| Bob checks at attempts | Ideal readout | Fez-informed readout |
+| Bob checks at attempts | Ideal readout | Fez-based readout |
 | --- | ---: | ---: |
 | 20, 100, 180, 200 | 1,656 (16.17%) | 1,906 (18.61%) |
 | 199, 200 | 10,198 (99.59%) | 10,198 (99.59%) |
@@ -72,8 +74,8 @@ The same stress setting uses decisions at attempts **50, 100, and 200**. Resetti
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Ideal | Reject on alarm | 217 | 217 | 466 | 462 (4.51%) | 243.6 | 974.5 |
 | Ideal | Reset on early alarm | 217 | 50 | 6,963 | 6,935 (67.72%) | 800 | 3,200 |
-| Fez-informed | Reject on alarm | 199 | 199 | 639 | 634 (6.19%) | 261.2 | 1,044.8 |
-| Fez-informed | Reset on early alarm | 199 | 55 | 6,573 | 6,546 (63.93%) | 800 | 3,200 |
+| Fez-based | Reject on alarm | 199 | 199 | 639 | 634 (6.19%) | 261.2 | 1,044.8 |
+| Fez-based | Reset on early alarm | 199 | 55 | 6,573 | 6,546 (63.93%) | 800 | 3,200 |
 
 Discarding alarm evidence while reusing the key raised exposed acceptance from **4.51% to 67.72%** of attacked sessions under ideal readout. Fewer noise-only sessions ended in rejection, and the number of sessions with any alarm stayed the same. The reset policy trades security for availability in this stress test. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
 
@@ -132,7 +134,7 @@ At the 100-check budget, mean BB84 costs across detectors and Eve biases give th
 
 ## Hardware benchmark
 
-The saved `ibm_fez` run measured effective preparation and Z-basis readout errors on physical qubit 0 and separately benchmarked decoding of known words. The Fez-informed simulation applies only the two qubit-0 rates as independent assignment errors on Bob's decoded bits. A full hardware exchange would require measurements of both links and correlated errors. [Assignment counts](results/gate_baseline_hardware.json) · [Decoder counts](results/qft_decoder_hardware.json)
+The saved `ibm_fez` run measured effective preparation and Z-basis readout errors on physical qubit 0 and separately benchmarked decoding of known words. The Fez-based simulation applies only the two qubit-0 rates as independent assignment errors on Bob's decoded bits. A full hardware exchange would require measurements of both links and correlated errors. [Assignment counts](results/gate_baseline_hardware.json) · [Decoder counts](results/qft_decoder_hardware.json)
 
 | Measurement | Computational control errors | Inverse QFT errors |
 | --- | ---: | ---: |

@@ -2,7 +2,7 @@
 
 ECSE 6969 final project · Andrew Napieraj and Ian Chuang
 
-[Report draft (PDF)](report/Final_Report.pdf) · [LaTeX source](report/Final_Report.tex)
+The report has eight pages of content, followed by references. Rebuild the PDF from the repository root with `latexmk -cd -pdf report/Final_Report.tex`. [Final report (PDF)](report/Final_Report.pdf) · [LaTeX source](report/Final_Report.tex)
 
 [Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [BB84 results](#bb84-detector-comparison) · [Hardware](#hardware-benchmark) · [Validation](#validation) · [Future work](#future-work)
 
@@ -21,13 +21,13 @@ Open a notebook, edit the first code cell if needed, and choose **Run All**. The
 
 | Notebook | Figures you get |
 | --- | --- |
-| [BB84](BB84.ipynb) | Detection with one final alarm decision or several scheduled decisions, for QBER, U2, and U4. Zero interception gives the held-out false-alarm rate. |
-| [QFT repeated secret](QFT_Repeated_Secret.ipynb) | False alarms, Eve's recovery, and what happens when Bob dismisses an alarm or changes when he checks. |
-| [Gate baseline](Gate_Baseline.ipynb) | X/H round-trip error rates and whole-word and per-bit errors for the 2- and 4-qubit inverse QFT. The default submits one job to `ibm_fez`. |
+| [BB84](BB84.ipynb) | The default broad preset compares pooled QBER, U2, and U4 at final and scheduled decisions. Zero interception gives the held-out false-alarm rate. |
+| [QFT repeated secret](QFT_Repeated_Secret.ipynb) | A local simulation of false alarms, Eve's recovery, and Bob's acceptance decisions. The default uses the saved Fez readout errors. |
+| [Gate baseline](Gate_Baseline.ipynb) | X/H round-trip error rates and whole-word and per-bit errors for the 2- and 4-qubit inverse QFT. Hardware mode submits one job to `ibm_fez`. Set `RUN_MODE = "ideal"` for local Aer. |
 
 ## Study scope
 
-The proposal asks how prepared-state checking changes Eve's chance of recovering the repeated four-bit secret before Bob alarms. BB84 provides a detector comparison under simpler conditions. The QFT study uses the published two-pass circuit and compares pooled check errors, joint-check surprisal, and prepared-state check errors on shared trials. Each setting uses fixed channel-noise rates. [Proposal deliverables](validation/MODEL_NOTES.md#proposal-deliverables) · [Noise model](validation/MODEL_NOTES.md#fixed-channel-noise-profiles) · [Information bounds](validation/MODEL_NOTES.md#first-bounds-on-eves-information)
+The study asks how prepared-state checking changes Eve's chance of recovering the repeated four-bit secret before Bob alarms. The QFT simulation compares pooled check errors, joint-check surprisal, and prepared-state check errors on shared trials with known, fixed channel-noise rates. The BB84 control tests how Eve's bias toward measuring in Z changes the detector ranking under asymmetric noise. [Proposal deliverables](validation/MODEL_NOTES.md#proposal-deliverables) · [Noise model](validation/MODEL_NOTES.md#fixed-channel-noise-profiles) · [Information bounds](validation/MODEL_NOTES.md#first-bounds-on-eves-information)
 
 ## Paired QFT readout sweep
 
@@ -39,9 +39,15 @@ Both readout models share the link noise, interception records, and Eve's declar
 
 ![Proposal recovery counts and held-out false alarms for pooled, joint, and prepared-state checks under both readout models.](results/qft_readout_sweep/proposal_recovery_readout.png)
 
-In the 100-attempt proposal grid, the prepared-state score recorded more recoveries before alarm than pooled errors under both readout models. Fez-informed readout changed the observed counts from **68 to 89** for pooled errors, **59 to 89** for joint-check surprisal, and **144 to 118** for prepared-state checks, out of **1,105,920** attacked sessions per detector and mode. The held-out pooled false-alarm rates were **4.97%** and **5.14%**. The default two-Eve mixed-basis confirmation recorded **0/10,240** recoveries before alarm in each mode for all three detectors.
+Prepared-state weighting yielded the most recoveries before alarm in both readout models. The main comparison covers 1,080 settings with decisions at attempts 25, 50, and 100. Each detector and readout model uses 1,105,920 attacked sessions and 81,920 distinct noise-only sessions across 20 calibration groups. A recovery counts when Eve correctly declares the secret before Bob's first alarm, or by the cap if Bob raises no alarm.
 
-The upper panels show that almost all recoveries occurred at 2.5% interception. At that rate, the lower-left panel shows 40 prepared-state recoveries counted under ideal readout alone and 14 under Fez-informed readout alone. The paired trials share Eve's declarations, so the paired differences show where Bob's alarm decision changed relative to Eve's declaration. The lower-right panel shows the spread of false-alarm rates across calibration groups.
+| Detector | Total recoveries, ideal / Fez | Recovery in one mode, ideal only / Fez only | False-alarm rate, ideal / Fez |
+| --- | ---: | ---: | ---: |
+| Pooled check errors | 68 / 89 | 8 / 29 | 4.97% / 5.14% |
+| Joint-check surprisal | 59 / 89 | 6 / 36 | 4.99% / 5.07% |
+| Prepared-state check errors | 144 / 118 | 40 / 14 | 5.12% / 5.01% |
+
+The upper panels show that recoveries concentrated at 2.5% interception per Eve per signal per leg. At that rate, the lower-left panel shows how readout and the corresponding alarm calibration changed which of Eve's shared declarations preceded Bob's first alarm. The lower-right panel shows the spread of false-alarm rates across calibration groups. The separate two-Eve mixed-basis confirmation recorded **0/10,240** recoveries before alarm in each mode for all three detectors. [Paired outcome counts](results/qft_readout_sweep/paired.csv.gz)
 
 ### Later checks give Eve more time
 
@@ -49,8 +55,8 @@ This stress comparison fixes two-qubit blocks, Erven link noise, pooled check er
 
 | Bob checks at attempts | Ideal readout | Fez-informed readout |
 | --- | ---: | ---: |
-| 20, 100, 180, 200 | 1,656 / 10,240 | 1,906 / 10,240 |
-| 199, 200 | 10,198 / 10,240 | 10,198 / 10,240 |
+| 20, 100, 180, 200 | 1,656 (16.17%) | 1,906 (18.61%) |
+| 199, 200 | 10,198 (99.59%) | 10,198 (99.59%) |
 
 The late schedule leaves Eve more retransmissions before Bob can act. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
 
@@ -58,14 +64,14 @@ The late schedule leaves Eve more retransmissions before Bob can act. [Sweep cou
 
 ### Clearing an alarm lets more exposed keys pass
 
-The same stress setting uses decisions at attempts **50, 100, and 200**. The reset policy clears Bob's evidence after an early alarm and continues with the same secret. An exposed acceptance means Bob accepted the key and Eve recovered it.
+The same stress setting uses decisions at attempts **50, 100, and 200**. Resetting clears Bob's evidence after an early alarm as Alice continues with the same secret. Each row uses 4,096 noise-only sessions and 10,240 attacked sessions. Noise alarms count sessions with any alarm. Exposed acceptances count keys Bob accepted and Eve recovered, with percentages of all attacked sessions. Mean costs use the attacked sessions and count qubit transmissions on both legs.
 
-| Readout | Bob's response | Noise-only rejections / 4,096 | Attacked sessions | Accepted keys | Exposed accepted keys |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Ideal | Reject on alarm | 217 | 10,240 | 466 | 462 |
-| Ideal | Reset on early alarm | 50 | 10,240 | 6,963 | 6,935 |
-| Fez-informed | Reject on alarm | 199 | 10,240 | 639 | 634 |
-| Fez-informed | Reset on early alarm | 55 | 10,240 | 6,573 | 6,546 |
+| Readout | Bob's response | Noise alarms | Noise rejections | Accepted keys | Exposed accepted keys | Mean checks | Mean qubits sent |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ideal | Reject on alarm | 217 | 217 | 466 | 462 (4.51%) | 243.6 | 974.5 |
+| Ideal | Reset on early alarm | 217 | 50 | 6,963 | 6,935 (67.72%) | 800 | 3,200 |
+| Fez-informed | Reject on alarm | 199 | 199 | 639 | 634 (6.19%) | 261.2 | 1,044.8 |
+| Fez-informed | Reset on early alarm | 199 | 55 | 6,573 | 6,546 (63.93%) | 800 | 3,200 |
 
 Resetting lowers final rejection of noise-only sessions and raises exposed acceptance in both readout modes. The number of noise-only sessions with any alarm stays the same. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
 
@@ -107,7 +113,7 @@ The runner prints the custom result directory. Its manifest records the profile 
 
 ![BB84 alarm rates versus Eve's Z-basis probability for final and scheduled checks.](results/bb84_eve_basis.png)
 
-The figure holds the Erven noise rates, **2.5% interception**, and **100 retained checks** fixed. The plotted rates pool four independent fits using 10,000 calibration trials per state. At the final check, U2 alarmed in **35.2%** of attacked trials versus **11.8%** for pooled QBER at Eve's Z probability of 0.1. At 0.9 the observed rates were **10.0%** for U2 and **10.5%** for pooled QBER. The panels use separate fits and evaluation samples and report their own held-out false-alarm rates. [Full proposal grid](results/proposal_setting_results.zip)
+The figure holds the asymmetric reference noise rates, **2.5% interception**, and **100 retained checks** fixed. Points average four fits of 10,000 calibration checks per prepared state. Whiskers span the fit-to-fit range. Fits within each panel share evaluation trials. As Eve shifts toward measuring in Z, weighted alarm rates fall below pooled QBER at a Z probability of 0.9 in both schedules. Report Tables 4 and 5 give the alarm rates and the separate exact-power comparison. [Final report](report/Final_Report.pdf) · [Full proposal grid](results/proposal_setting_results.zip)
 
 Regenerate the figure with `python validation/plot_bb84_bias.py`.
 

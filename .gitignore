@@ -5,3 +5,10 @@ __pycache__/
 .ipynb_checkpoints/
 apikey.json
 homework/
+results/gate_runs/
+report/Final_Report.aux
+report/Final_Report.fdb_latexmk
+report/Final_Report.fls
+report/Final_Report.log
+report/Final_Report.out
+report/Final_Report.synctex.gz

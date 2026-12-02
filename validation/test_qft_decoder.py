@@ -47,13 +47,14 @@ class QFTDecoderCircuitTests(unittest.TestCase):
                     measurements = [instruction for instruction in circuit.data
                         if _instruction_parts(instruction)[0].name == "measure"
                     ]
-                    self.assertEqual(len(measurements), width)
+                    measured_pairs = []
                     for instruction in measurements:
                         _, qubits, clbits = _instruction_parts(instruction)
-                        self.assertEqual(
+                        measured_pairs.append((
                             circuit.find_bit(qubits[0]).index,
                             circuit.find_bit(clbits[0]).index,
-                        )
+                        ))
+                    self.assertCountEqual(measured_pairs, [(bit, bit) for bit in range(width)])
 
                     unmeasured = circuit.remove_final_measurements(inplace=False)
                     probabilities = Statevector.from_instruction(unmeasured).probabilities()
@@ -113,6 +114,12 @@ class QFTDecoderCircuitTests(unittest.TestCase):
 
 
 class QFTDecoderSummaryTests(unittest.TestCase):
+    def test_malformed_histograms_raise_instead_of_reporting_error_rates(self):
+        cases = [("Control", 0), ("Inverse QFT", 0)]
+        for histogram in ({"100": 1}, {"00": 2, "01": -1}, {"00": 1.5}):
+            with self.subTest(histogram=histogram), self.assertRaises(ValueError):
+                decoder_summary(2, cases, [histogram, {"00": 1}])
+
     def test_asymmetric_counts_preserve_little_endian_bits_and_word_errors(self):
         width = 4
         cases = _expected_cases(width)

@@ -166,35 +166,24 @@ class BB84PowerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 statistics_from_counts(np.zeros((1, 4), dtype=int), COUNTS, q)
 
-    def test_normal_u4_retains_state_specific_weights(self):
+    def test_normal_power_centers_each_detector_at_its_baseline(self):
         n = np.array([10, 20, 30, 40])
         q = np.array([0.01, 0.03, 0.07, 0.20])
         p = np.array([0.02, 0.08, 0.11, 0.27])
-        self.assertNotAlmostEqual(
-            normal_power("U2", 3.7, n, q, p),
-            normal_power("U4", 3.7, n, q, p),
-            places=6,
-        )
+        # Direct calculations of the grouped-basis and per-state moments give
+        # different centers when the two states have unequal rates and counts.
+        self.assertAlmostEqual(normal_power("U2", 3.7, n, q, p), 0.897067568583, places=10)
+        self.assertAlmostEqual(normal_power("U4", 3.7, n, q, p), 0.845025834479, places=10)
 
     def test_exact_power_and_monte_carlo_agree(self):
-        rows = calculate(trials=15_000, seed=123)
+        trials = 15_000
+        rows = calculate(trials=trials, seed=123)
+        self.assertEqual({row["test"] for row in rows}, {"pooled", "U2", "U4"})
         for row in rows:
-            self.assertLess(
-                abs(row["power_exact"] - row["power_monte_carlo"]), 0.025,
-            )
+            exact = row["power_exact"]
+            sampling_error = np.sqrt(exact * (1 - exact) / trials)
+            self.assertLessEqual(abs(exact - row["power_monte_carlo"]), 5 * sampling_error + 1 / trials)
             self.assertLessEqual(row["null_alpha_exact"], ALPHA + 1e-10)
-            if row["test"] == "U4":
-                companion = next(
-                    candidate for candidate in rows
-                    if candidate["test"] == "U2"
-                    and candidate["f"] == row["f"]
-                    and candidate["r_Z"] == row["r_Z"]
-                )
-                for key in (
-                    "null_alpha_exact", "cutoff_strict_gt", "power_exact",
-                    "power_monte_carlo", "mc_se", "power_normal_approx",
-                ):
-                    self.assertEqual(row[key], companion[key])
 
 
 if __name__ == "__main__":

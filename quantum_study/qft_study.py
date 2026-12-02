@@ -87,8 +87,8 @@ def _study_rows(
     # All payload and check qubits traverse both legs.
     mean_checks, mean_transmitted = mean_attempt_costs(session_attempt, block_qubits)
 
-    # Project acceptance rule in QFT_Repeated_Secret.ipynb. Use Bob's alarms
-    # through the final decision and require his decoded key to match Alice's.
+    # Measure simulated acceptance using all of Bob's alarms and a comparison
+    # of the final decoded key against Alice's true key.
     accepted = (alarm_attempt > attempts) & paths["final_key_agrees"]
     accepted_sessions = int(accepted.sum())
     exposed_accepted_keys = int((accepted & correct).sum())
@@ -191,8 +191,10 @@ def run_qft_study(
     separate from the proposal's 20/50/100 retained-check factorial.
     Set ``compare_prepared_state`` to include the weighted marginal check errors.
     Use ``readout_errors`` for Bob's P(1|0) and P(0|1) assignment probabilities.
-    ``target_false_alarm`` is the chance of at least one alarm across the
-    configured looks in a noise-only trial; its default is the proposal's 5%.
+    ``target_false_alarm`` sets the fitting target for at least one alarm in a
+    noise-only trial. The achieved rate is measured on held-out noise trials.
+    ``alarm_rate`` and ``cumulative_alarm_rate`` count Bob-first outcomes in
+    attacked trials. ``false_alarm_rate`` counts any alarm in noise-only trials.
     """
     _validate_study(attempts, trials, block_qubits, intercept_probability)
     eve_z_probabilities = _eve_biases(eve_z_probabilities)
@@ -225,7 +227,7 @@ def run_qft_study(
         **common,
     )
 
-    # Use the same checks for both detectors, as in proposal §2's paired comparison.
+    # Use the same checks for all detectors, as in the proposal's paired comparison.
     checks_per_attempt = _checks_per_attempt(block_qubits)
     fit_statistics, null_statistics, attack_statistics = (
         _detector_statistics(paths, checks_per_attempt)

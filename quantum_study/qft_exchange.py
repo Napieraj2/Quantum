@@ -4,10 +4,10 @@ Phase scrambling, encoding, and decoding follow Papadopoulos and Linvill,
 §4.1, Eqs. (1)–(3). Each block uses the hidden-check variant in §6.1.
 https://arxiv.org/abs/2404.12507v2
 
-Proposal §2 specifies the per-leg Pauli channel. Its reference rates come
-from Erven et al., §4. The focused notebook draws a fresh independent basis
-at every interception (λ=1). The paired sweep also uses persistent bases
-with a per-signal redraw probability of λ=0.1.
+Proposal §2 uses the source error rates from Erven et al., §4, as inputs to
+its simulated per-leg Pauli channel. The focused notebook draws a fresh
+independent basis at every interception (λ=1). The paired sweep also uses
+persistent bases with a per-signal redraw probability of λ=0.1.
 https://arxiv.org/abs/0901.0960v2
 """
 
@@ -46,8 +46,7 @@ def _rotations(qubits):
     return np.exp(2j * np.pi * np.outer(np.arange(dimension), weights) / dimension)
 
 
-# Proposal §2 puts Pauli X, Z, or identity before Eve on each leg. Erven et al.
-# (2009, §4) report the reference rates used by callers.
+# Proposal §2 puts Pauli X, Z, or identity before Eve on each leg.
 def _sample_paulis(states, rng, q_z, q_x):
     draws = rng.random(states.shape[:-1])
     flip = draws < q_z
@@ -422,6 +421,7 @@ def _simulate_paths(
     intercept_probability=0.0, eve_z_probabilities=(), include_posterior=True,
     include_prepared_state=False, include_check_increments=False,
     balanced_secrets=False, redraw_probability=1.0, include_bit_posterior=True,
+    score_rates=None,
 ):
     _validate_path_settings(trials, attempts, qubits, intercept_probability)
     if not (q_z >= 0 and q_x >= 0 and q_z + q_x <= 1):
@@ -446,6 +446,21 @@ def _simulate_paths(
                 f"endpoint mode {name!r} must contain P(1|0) and P(0|1) in [0, 1]"
             )
         readout_by_mode[name] = errors, bool(errors.any())
+    if score_rates is None:
+        score_rates = {name: (float(q_z), float(q_x)) for name in endpoint_modes}
+    else:
+        score_rates = dict(score_rates)
+        if score_rates.keys() != endpoint_modes.keys():
+            raise ValueError("score_rates and endpoint_modes must have matching names")
+        for name, rates in score_rates.items():
+            rates = np.asarray(rates, dtype=float)
+            if (rates.shape != (2,) or not np.all(np.isfinite(rates))
+                    or np.any(rates < 0) or rates.sum() > 1):
+                raise ValueError(
+                    f"score rates for endpoint mode {name!r} must be nonnegative and sum to at most one"
+                )
+            score_rates[name] = tuple(map(float, rates))
+    model_rate_pairs = tuple(dict.fromkeys(score_rates.values()))
 
     # Proposal §2 uses the same secret in each attempt and fresh checks in each block.
     single_qubit = qubits == 1
@@ -520,6 +535,7 @@ def _simulate_paths(
 
         # Follow the phase sequence in Papadopoulos and Linvill, §4.1, Eqs. (1)–(3).
         # Proposal §2 adds channel noise and the Eve chain on both legs.
+        # Both legs traverse Eves in the same configured order.
         phases = np.exp(1j * rng.uniform(0, 2 * np.pi, size=signal_shape))
         states = np.stack((np.ones_like(phases), phases), axis=-1) / np.sqrt(2)
         if redraw_probability == 1.0:
@@ -563,26 +579,33 @@ def _simulate_paths(
             outcomes = (rng.random((trials, blocks, 1)) > cumulative).sum(axis=-1)
         decoded_blocks = block_bits[outcomes]
 
-        # The physical null is shared; only Bob's endpoint assignment branches.
+        # Bob may score shared physical outcomes with independently estimated
+        # link rates. The physical channel and Eve posterior retain q_z and q_x.
+        null_models = {}
         if wide_block:
-            coherence = _null_coherence(phases, candidates, rotations, q_z, q_x)
-            if include_prepared_state:
-                p_one = _fourier_bit_one_probabilities(coherence)
+            for rates in model_rate_pairs:
+                coherence = _null_coherence(phases, candidates, rotations, *rates)
+                p_one = (
+                    _fourier_bit_one_probabilities(coherence)
+                    if include_prepared_state else None
+                )
+                null_models[rates] = coherence, p_one
         else:
             if single_qubit:
                 check_phases = np.take_along_axis(phases, checks, axis=1)
-                physical_null = _null_decoding_probabilities(
-                    check_phases, values, rotations, q_z, q_x,
-                )
                 candidate_checks = block_bits
             else:
-                physical_null = _null_decoding_probabilities(
-                    phases, candidates, rotations, q_z, q_x,
-                )
                 candidate_checks = block_bits[:, checks].transpose(1, 2, 0, 3)
+            for rates in model_rate_pairs:
+                null_models[rates] = _null_decoding_probabilities(
+                    check_phases if single_qubit else phases,
+                    values if single_qubit else candidates,
+                    rotations, *rates,
+                )
 
         for name, (readout_errors, has_readout) in readout_by_mode.items():
             paths = mode_paths[name]
+            model_rates = score_rates[name]
             reported = decoded_blocks
             if has_readout:
                 reported = decoded_blocks.copy()
@@ -594,6 +617,7 @@ def _simulate_paths(
                 final_key = np.take_along_axis(
                     reported, payload, axis=check_axis,
                 ).reshape(trials, 4)
+                # Measure agreement against the simulator's true secret.
                 paths["final_key_agrees"] = (final_key == secret_bits[secret]).all(axis=1)
             observed = np.take_along_axis(reported, checks, axis=check_axis)
             mismatches = observed != values
@@ -601,6 +625,7 @@ def _simulate_paths(
 
             # Proposal §2 uses the sum of each block's joint surprisal.
             if wide_block:
+                coherence, p_one = null_models[model_rates]
                 if has_readout:
                     likelihood = _fourier_readout_pattern_probability(
                         coherence, observed, checks, readout_errors,
@@ -621,7 +646,7 @@ def _simulate_paths(
                     rates = np.where(values != 0, 1 - check_ones, check_ones)
                     prepared_increment = _weighted_check_error_increments(rates, mismatches)
             else:
-                null = physical_null
+                null = null_models[model_rates]
                 if has_readout:
                     null = _readout_distribution(null, readout_errors)
                 same_pattern = (
@@ -731,16 +756,23 @@ def simulate_paired_paths(
     attempts, intercept_probability=0.0, eve_z_probabilities=(),
     include_posterior=True, include_prepared_state=False,
     include_check_increments=False, balanced_secrets=False,
-    redraw_probability=1.0, include_bit_posterior=False,
+    redraw_probability=1.0, include_bit_posterior=False, score_rates=None,
 ):
-    """Sample shared physics once and branch into named endpoint modes."""
+    """Share the exchange through decoding, then sample each mode's readout.
+
+    The modes share pre-readout outcomes and Eve's posterior. Use separate
+    RNG streams for the exchange and each mode's readout. Optional
+    ``score_rates`` gives each mode Bob's assumed ``(q_z, q_x)`` for scoring.
+    Physical draws and Eve's posterior still use the supplied link rates.
+    """
     endpoint_modes = dict(endpoint_modes)
     endpoint_rngs = dict(endpoint_rngs)
     if endpoint_modes.keys() != endpoint_rngs.keys() or not endpoint_modes:
         raise ValueError("endpoint_modes and endpoint_rngs must have matching names")
-    rng_ids = [id(endpoint_rngs[name]) for name in endpoint_modes]
-    if id(rng) in rng_ids or len(rng_ids) != len(set(rng_ids)):
-        raise ValueError("physical and named endpoint RNGs must be independent")
+    generators = (rng, *endpoint_rngs.values())
+    rng_ids = {id(getattr(generator, "bit_generator", generator)) for generator in generators}
+    if len(rng_ids) != len(generators):
+        raise ValueError("physical and named endpoint RNGs must use separate bit generators")
     return _simulate_paths(
         rng, trials=trials, qubits=qubits, q_z=q_z, q_x=q_x,
         attempts=attempts, intercept_probability=intercept_probability,
@@ -751,5 +783,6 @@ def simulate_paired_paths(
         balanced_secrets=balanced_secrets,
         redraw_probability=redraw_probability,
         include_bit_posterior=include_bit_posterior,
+        score_rates=score_rates,
         endpoint_modes=endpoint_modes, endpoint_rngs=endpoint_rngs,
     )

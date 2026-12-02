@@ -10,9 +10,11 @@ from dataclasses import replace
 import gzip
 from hashlib import sha256
 import json
+from math import isfinite
 from os import getpid
 from pathlib import Path
 from platform import python_version
+from tempfile import TemporaryDirectory
 from time import monotonic
 
 import numpy as np
@@ -23,7 +25,8 @@ from .qft_exchange import RECOVERY_CONFIDENCE, simulate_paired_paths
 from .qft_study import load_gate_baseline
 from . import qft_sweep_scoring as scoring
 from .qft_sweep_grid import (
-    MODES, PUBLISHED_RESULTS, SWEEP_PROFILES, build_settings, group_settings,
+    EXTENDED_SCHEDULE_STUDIES, MODES, PUBLISHED_RESULTS, SWEEP_PROFILES,
+    build_settings, group_settings,
 )
 
 
@@ -163,7 +166,7 @@ def _replay(setting, name, purpose, data, fit_plans):
     ties = scoring.make_tie_draws(trials, schedules, _stable_seed(MAIN_SEED, name, f"{purpose}-ties"))
     return schedules, {
         size: {mode: scoring.replay(data[mode], rules[mode], schedules, ties,
-                                   collect_reset=setting.study in ("stress", "mixed"))
+                                   collect_reset=setting.study in EXTENDED_SCHEDULE_STUDIES)
                for mode in MODES}
         for size, rules in fit_plans.items()
     }
@@ -263,22 +266,60 @@ def _group_run(name, settings, readout, work, deadline, target_false_alarm):
     return done, len(settings)
 
 
+def _plan_fingerprint(manifest):
+    return sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+
+
+def _matching_publication(output, fingerprint):
+    try:
+        saved = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        hashes = saved["result_sha256"]
+        return saved["plan_fingerprint"] == fingerprint and set(hashes) == set(RESULT_TABLES) and all(
+            sha256((output / f"{name}.csv.gz").read_bytes()).hexdigest() == hashes[name]
+            for name in RESULT_TABLES
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _compile_outputs(settings, work, output, manifest):
-    output.mkdir(parents=True, exist_ok=True)
+    fingerprint = _plan_fingerprint(manifest)
+    if output.exists():
+        if _matching_publication(output, fingerprint):
+            return
+        raise FileExistsError(f"Output already exists. Choose a new directory: {output}")
+
     rows = {name: [] for name in RESULT_TABLES}
     for setting in settings:
         with gzip.open(work / f"{setting.setting_id}.json.gz", "rt", encoding="utf-8") as artifact:
             cell = json.load(artifact)
         for name in RESULT_TABLES:
+            if not cell[name] or any(row["setting_id"] != setting.setting_id for row in cell[name]):
+                raise ValueError(f"Invalid {name} checkpoint for {setting.setting_id}")
             rows[name].extend(cell[name])
-    for name, records in rows.items():
-        filename = output / f"{name}.csv.gz"
-        temporary = filename.with_suffix(".gz.tmp")
-        pd.DataFrame.from_records(records).to_csv(
-            temporary, index=False, compression={"method": "gzip", "mtime": 0}, float_format="%.10g",
-        )
-        temporary.replace(filename)
-    _final_write(output / "manifest.json", {**manifest, "result_rows": {k: len(v) for k, v in rows.items()}})
+
+    # Publish the complete generation in one move on the destination volume.
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=f".{output.name}-", dir=output.parent) as temporary:
+        staged = Path(temporary)
+        hashes = {}
+        for name, records in rows.items():
+            table = staged / f"{name}.csv.gz"
+            pd.DataFrame.from_records(records).to_csv(
+                table, index=False, compression={"method": "gzip", "mtime": 0}, float_format="%.10g",
+            )
+            hashes[name] = sha256(table.read_bytes()).hexdigest()
+        _final_write(staged / "manifest.json", {
+            **manifest,
+            "plan_fingerprint": fingerprint,
+            "result_rows": {name: len(records) for name, records in rows.items()},
+            "result_sha256": hashes,
+        })
+        try:
+            staged.rename(output)
+        except OSError:
+            if not _matching_publication(output, fingerprint):
+                raise
 
 
 def main():
@@ -287,18 +328,24 @@ def main():
     parser.add_argument("--profile", choices=SWEEP_PROFILES,
                         help="Named profile in qft_sweep_grid.py (default: published grid)")
     parser.add_argument("--output", type=Path,
-                        help="Directory for final results (custom settings default to the checkpoint directory)")
+                        help="New directory for final results (defaults to results/ inside the checkpoint plan)")
     parser.add_argument("--gate-baseline", type=Path,
                         help="Saved hardware assignment-count export")
     parser.add_argument("--target-false-alarm", type=float,
                         help="Target noise-only probability of any alarm")
     parser.add_argument("--workers", default=4, type=int, help="Parallel calibration groups")
-    parser.add_argument("--hours", default=24.0, type=float, help="Local run budget after the pilot")
+    parser.add_argument("--hours", default=24.0, type=float,
+                        help="Local time limit checked between settings (default: 24)")
     parser.add_argument("--pilot", action="store_true",
                         help=f"Time and verify {PILOT_TRIALS}-trial paired runs only")
     args = parser.parse_args()
-    if args.workers < 1 or args.hours <= 0:
-        parser.error("--workers and --hours must be positive")
+    if args.workers < 1 or not isfinite(args.hours) or args.hours <= 0:
+        parser.error("--workers and --hours must be positive and finite")
+    work = args.work_dir.resolve()
+    if work.is_relative_to(PUBLISHED_RESULTS.resolve()):
+        parser.error("--work-dir must be outside the published results directory")
+    if args.output is not None and args.output.resolve().is_relative_to(PUBLISHED_RESULTS.resolve()):
+        parser.error("--output must be outside the published results directory")
 
     profile = SWEEP_PROFILES.get(args.profile, {})
     baseline_path = args.gate_baseline or (ROOT / profile.get("gate_baseline", BASELINE))
@@ -315,13 +362,17 @@ def main():
     if baseline["source"] != "hardware":
         parser.error("--gate-baseline must be a hardware export")
     groups = group_settings(settings)
-    work = args.work_dir.resolve()
     work.mkdir(parents=True, exist_ok=True)
     manifest = _manifest(settings, readout, baseline, baseline_path=baseline_path,
                          target_false_alarm=target)
     if args.profile:
         manifest["profile"] = args.profile
-    plan_fingerprint = sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    plan_fingerprint = _plan_fingerprint(manifest)
+    run_dir = (work / plan_fingerprint[:16]).resolve()
+    if run_dir.is_relative_to(PUBLISHED_RESULTS.resolve()):
+        parser.error("Checkpoint plan must be outside the published results directory")
+    run_dir.mkdir(exist_ok=True)
+    pilot_path = run_dir / f"pilot-{args.workers}-workers.json"
     if args.pilot:
         pilot_started = monotonic()
         timings = {}
@@ -334,25 +385,25 @@ def main():
         for measured in sorted(timings.values(), key=lambda t: t["estimated_group_seconds"], reverse=True):
             worker_seconds[np.argmin(worker_seconds)] += measured["estimated_group_seconds"]
         estimated = max(worker_seconds) * 1.5
-        _final_write(work / "pilot.json", {"groups": timings, "fingerprint": plan_fingerprint,
-                                          "seconds": monotonic() - pilot_started,
-                                          "conservative_estimated_hours": estimated / 3_600})
-        print(f"Conservative estimate {estimated / 3_600:.2f} hours", flush=True)
+        _final_write(pilot_path, {"groups": timings, "fingerprint": plan_fingerprint,
+                                 "workers": args.workers, "seconds": monotonic() - pilot_started,
+                                 "estimated_hours": estimated / 3_600})
+        print(f"Estimated full-run time {estimated / 3_600:.2f} hours", flush=True)
         return
 
-    pilot_path = work / "pilot.json"
     if not pilot_path.exists():
-        parser.error("Run --pilot first with the same --work-dir")
+        parser.error("Run --pilot first with the same sweep inputs, --workers, and --work-dir")
     pilot = json.loads(pilot_path.read_text(encoding="utf-8"))
-    if pilot["fingerprint"] != plan_fingerprint:
-        parser.error("Sweep inputs changed since the timing pilot. Rerun --pilot.")
-    if pilot["conservative_estimated_hours"] > args.hours:
-        parser.error("Conservative runtime estimate exceeds the requested time budget")
-    run_dir = work / plan_fingerprint[:16]
-    run_dir.mkdir(exist_ok=True)
-    default = (args.profile is None and baseline_path.resolve() == BASELINE
-               and target == scoring.TARGET_FALSE_ALARM)
-    output = args.output or (PUBLISHED_RESULTS if default else run_dir / "results")
+    if pilot["fingerprint"] != plan_fingerprint or pilot.get("workers") != args.workers:
+        parser.error("Sweep inputs or worker count changed since the timing pilot. Rerun --pilot.")
+    output = (args.output or run_dir / "results").resolve()
+    if output.is_relative_to(PUBLISHED_RESULTS.resolve()):
+        parser.error("Results must be outside the published results directory")
+    if output.exists():
+        if not _matching_publication(output, plan_fingerprint):
+            parser.error(f"Output already exists. Choose a new directory: {output}")
+        print(f"Results already saved to {output}", flush=True)
+        return
     start = monotonic()
     done = 0
     for name, counts in _run_jobs(groups, args.workers, _group_run, readout, run_dir,

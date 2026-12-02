@@ -6,8 +6,9 @@ text-only demonstration from the repository root with::
 
     python -m future_work.qft_channel_drift
 
-The QFT circuit follows Papadopoulos and Linvill, §4.1.  The drift process and
-adaptive center are project choices.
+The QFT circuit follows Papadopoulos and Linvill, §4.1. Both policies use
+the same decision times and are fitted on stationary noise. The averaged
+intercept-resend channel supplies Bob's scores for the alarm comparison.
 https://arxiv.org/abs/2404.12507v2
 """
 
@@ -87,7 +88,7 @@ def compare_alarm_policies(
     look_indices = np.arange(1, len(look_attempts) + 1, dtype=int)
     null_windows = _window_scores(calibration, look_every)
     initial_center = float(null_windows.mean())
-    policy_weights = {"Fixed": 0.0, "Frequent": update_weight}
+    policy_weights = {"Fixed": 0.0, "Adaptive center": update_weight}
     rules = {
         policy: fit_alarm_rule(
             _cumulative_residuals(null_windows, initial_center, weight),
@@ -134,7 +135,7 @@ def compare_alarm_policies(
             )
 
         condition_rows[1]["fixed_only"] = int(np.sum(
-            final_alarms["Fixed"] & ~final_alarms["Frequent"]
+            final_alarms["Fixed"] & ~final_alarms["Adaptive center"]
         ))
         summary_rows.extend(condition_rows)
 
@@ -147,8 +148,12 @@ def _sample_check_scores(rng, trials, noise_by_attempt, reference_noise, eve_cha
     attempts = len(noise_by_attempt)
     if noise_by_attempt.shape not in ((attempts, 2), (attempts, trials, 2)):
         raise ValueError("noise_by_attempt must have shape (attempts, 2) or (attempts, trials, 2)")
-    if np.any(noise_by_attempt < 0) or np.any(noise_by_attempt.sum(axis=-1) > 1):
-        raise ValueError("channel probabilities must be nonnegative and sum to at most one")
+    if (
+        not np.isfinite(noise_by_attempt).all()
+        or np.any(noise_by_attempt < 0)
+        or np.any(noise_by_attempt.sum(axis=-1) > 1)
+    ):
+        raise ValueError("channel probabilities must be finite, nonnegative, and sum to at most one")
 
     qubits, blocks = 2, 4
     rotations = _rotations(qubits)
@@ -276,13 +281,22 @@ def plot_alarm_curves(curves):
     import matplotlib.pyplot as plt
 
     conditions = curves["condition"].drop_duplicates().tolist()
-    fig, axes = plt.subplots(2, 2, sharex=True, sharey=True, figsize=(9, 6), layout="constrained")
+    if not conditions:
+        raise ValueError("curves must contain at least one condition")
+    columns = min(2, len(conditions))
+    rows = (len(conditions) + columns - 1) // columns
+    fig, axes = plt.subplots(
+        rows, columns, sharex=True, sharey=True, squeeze=False,
+        figsize=(4.5 * columns, 3 * rows), layout="constrained",
+    )
     for axis, condition in zip(axes.flat, conditions):
         selected = curves[curves["condition"] == condition]
         for policy, path in selected.groupby("policy", sort=False):
             axis.plot(path["attempt"], path["fraction_alarmed"], label=policy)
         axis.set(title=condition, xlabel="Attempt", ylabel="Fraction alarmed", ylim=(0, 1))
         axis.grid(alpha=0.25)
+    for axis in axes.flat[len(conditions):]:
+        axis.remove()
     axes.flat[0].legend()
     return fig
 

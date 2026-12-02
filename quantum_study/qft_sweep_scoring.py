@@ -11,7 +11,7 @@ import numpy as np
 
 from .alarm_statistics import randomized_cutoff, standardize as _standardize
 from .qft_exchange import CHECKS_PER_ATTEMPT, RECOVERY_CONFIDENCE, _checks_per_attempt
-from .qft_sweep_grid import percentage_looks, random_looks
+from .qft_sweep_grid import EXTENDED_SCHEDULE_STUDIES, percentage_looks, random_looks
 
 
 # Proposal §2 sets the schedule-wide false-alarm target.
@@ -24,7 +24,6 @@ DETECTOR_FIELDS = {
     "Joint-check surprisal": "joint_score",
     PREPARED_STATE_DETECTOR: "prepared_state_score",
 }
-DETECTORS = tuple(name for name in DETECTOR_FIELDS if name != PREPARED_STATE_DETECTOR)
 POLICIES = ("reject", "reset")
 
 
@@ -114,7 +113,7 @@ def make_schedule_catalog(setting, trials, seed):
                 )
     # Convert the common attempt schedule to retained checks for proposal rows.
     fixed = {"attempt_25_50_100": percentage_looks(attempts) * checks_per_look}
-    extended = study in ("stress", "mixed")
+    extended = study in EXTENDED_SCHEDULE_STUDIES
     if extended:
         fixed["attempt_10_50_90_100"] = percentage_looks(attempts, (0.1, 0.5, 0.9, 1.0))
         fixed["attempt_last_two"] = np.unique((max(1, attempts - 1), attempts))
@@ -153,14 +152,6 @@ def _prefixes(values):
     )
 
 
-def _cutoff(maxima, target):
-    if not np.isscalar(target) or not 0 < target < 1:
-        raise ValueError("target false-alarm probability must lie strictly between zero and one")
-    maxima = np.asarray(maxima, dtype=float)
-    cutoff, tie = randomized_cutoff(maxima, target)
-    return float(cutoff), float(tie)
-
-
 def _null_moments(prefix, impossible):
     horizon = prefix.shape[1]
     centers = np.zeros(horizon)
@@ -197,8 +188,8 @@ def fit_alarm_rule(totals, looks, target, *, moments=None, impossible=None):
     else:
         centers, scales = totals.mean(axis=0), totals.std(axis=0)
     maxima = _standardize(selected, centers[columns], scales[columns]).max(axis=1)
-    cutoff, tie = _cutoff(maxima, target)
-    return AlarmRule(centers, scales, cutoff, tie)
+    cutoff, tie = randomized_cutoff(maxima, target)
+    return AlarmRule(centers, scales, float(cutoff), float(tie))
 
 
 def fit_rules(dataset, schedules, target=TARGET_FALSE_ALARM):
@@ -407,22 +398,31 @@ def summarize_mode(
 
 def summarize_paired(setting, fit_trials, schedules, ideal_events, hardware_events):
     """Return paired discordance-count rows for matching ideal/hardware trials."""
+    if ideal_events.keys() != hardware_events.keys():
+        raise ValueError("ideal and hardware replay keys differ")
     rows = []
     base = setting.fields()
     for key in ideal_events:
-        if key not in hardware_events:
-            raise ValueError("ideal and hardware replay keys differ")
         _, row = _row_prefix(base, key, schedules, fit_trials)
-        row["trials"] = len(next(iter(ideal_events[key].values())))
+        trial_mask = np.asarray(ideal_events[key]["bob_alarm_first"])
+        if trial_mask.ndim != 1 or not trial_mask.size:
+            raise ValueError("paired outcomes require a nonempty one-dimensional trial axis")
+        row["trials"] = trial_mask.size
         for metric in (
             "bob_alarm_first", "any_alarm_count", "correct_recovery", "accepted",
             "exposed", "final_key_agreement_count",
         ):
             ideal = ideal_events[key][metric]
             hardware = hardware_events[key][metric]
-            if ideal is None or hardware is None:
+            if ideal is None and hardware is None:
                 counts = (None,) * 4
             else:
+                ideal, hardware = np.asarray(ideal), np.asarray(hardware)
+                if any(
+                    mask.shape != (row["trials"],) or mask.dtype != np.dtype(bool)
+                    for mask in (ideal, hardware)
+                ):
+                    raise ValueError(f"paired {metric} outcomes must contain a Boolean value per shared trial")
                 counts = tuple(int(np.count_nonzero(mask)) for mask in (
                     ideal & hardware, ideal & ~hardware,
                     ~ideal & hardware, ~ideal & ~hardware,

@@ -1,7 +1,7 @@
 """Compare out-of-proposal alarm schedules and responses for uniform-bias Eves.
 
-The random schedule varies when and how often Bob can alarm. The false-alarm
-target is for at least one alarm in a noise-only trial. The reset policy can
+The random schedule varies when and how often Bob can alarm. Its noise-only
+false-alarm target averages over the sampled schedules. The reset policy can
 dismiss alarms before the final attempt.
 """
 
@@ -45,7 +45,7 @@ def _decisions(check_totals, schedules, rules, attempts, ties):
 
 
 # Project follow-up comparing alarm schedules and responses for uniform-bias Eves.
-# See README.md#qft-alarm-response-results for the saved settings and results.
+# See README.md#earlier-qft-studies for the saved follow-up results.
 def run_qft_alarm_comparison(
     *, attempts=100, trials=1024, block_qubits=2, intercept_probability=0.025,
     coalition_sizes=(1, 2, 4, 8, 16), random_look_range=(2, 4),
@@ -56,13 +56,18 @@ def run_qft_alarm_comparison(
 
     ``exposed_after_reset`` counts exposed keys that Bob accepted in trials
     where he reset. Eve may have recovered the key before or after that reset.
-    ``target_false_alarm`` applies across all looks in one noise-only trial.
+    ``noise_reject_rate`` measures rejections due to alarms. Final key
+    disagreement is a separate acceptance criterion. The nominal effective
+    intercept probability is per qubit, per leg, while Eve is active.
+    Keep ``coalition_sizes`` in the same order to reproduce seeded results.
     Every Eve chooses Z with probability ``eve_p_z``; the default is X-only.
     """
     _validate_study(attempts, trials, block_qubits, intercept_probability)
     coalition_sizes = tuple(coalition_sizes)
     if not coalition_sizes or any(type(size) is not int or size < 1 for size in coalition_sizes):
         raise ValueError("coalition_sizes must contain positive integers")
+    if len(set(coalition_sizes)) != len(coalition_sizes):
+        raise ValueError("coalition_sizes must be unique")
     fewest, most = random_look_range
     if type(fewest) is not int or type(most) is not int or not 2 <= fewest <= most <= attempts:
         raise ValueError("random_look_range must be within [2, attempts]")

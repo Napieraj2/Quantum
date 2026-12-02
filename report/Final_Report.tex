@@ -21,6 +21,9 @@
 \renewcommand{\bottomfraction}{.82}
 \renewcommand{\textfraction}{.08}
 \renewcommand{\floatpagefraction}{.78}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
 \graphicspath{{figures/}}
 
 \begin{document}
@@ -32,96 +35,113 @@
 \end{center}
 
 \paragraph{Abstract.}
-This study tests whether weighting check mismatches by their noise-only probabilities helps Bob alarm before an intercept--resend coalition recovers Alice's repeated four-bit secret. The simulation extends the two-pass quantum Fourier transform (QFT) exchange in \cite{papadopoulos} to noisy links and compares three detectors on matched trials under ideal and IBM Fez-informed readout. Prepared-state weighting yielded the most recoveries before alarm in both modes, with 144 and 118 out of 1,105,920 attacked sessions per mode. Held-out false alarms ranged from 4.97\% to 5.14\% across detectors and modes. In stress tests, delaying Bob's first decision increased recovery, and clearing evidence after early alarms increased exposed key acceptance while Alice reused the secret.
+This study extends the two-pass quantum Fourier transform (QFT) exchange in \cite{papadopoulos} to noisy links and tests whether weighting check errors helps Bob detect interception before Eve recovers a repeated four-bit secret. At 100 attempts and 400 retained checks, Eve recovered the secret before an alarm most often under the prepared-state rule. Of 1,105,920 attacked sessions per readout model, she recovered it in 144 under ideal readout and 118 under IBM Fez-informed readout. The aggregate false-alarm rate on held-out trials ranged from 4.97\% to 5.14\% across rules and readout models. In stress tests, later decisions gave Eve more time to recover, and Bob accepted more keys that Eve knew when he cleared his evidence while Alice kept the same secret.
 
 \section{Introduction and research question}
-Eavesdroppers can combine records when Alice retransmits a secret \cite{reuse,papadopoulos}. The two-pass QFT exchange uses Bob's private phases and Alice's hidden checks \cite{papadopoulos}. Channel noise also causes check mismatches, so an alarm rule must account for noise before interpreting a mismatch as evidence of interception.
+Eavesdroppers can combine observations across retransmissions of a secret \cite{reuse,papadopoulos}. Reference \cite{papadopoulos} describes a two-pass QFT exchange with Bob's private phases and Alice's hidden checks. This study adds fixed Pauli noise to both legs and tracks what a coalition learns about the repeated four-bit secret.
 
-This study compares pooled check errors, joint-check surprisal, and prepared-state weighting by their ability to alarm before the coalition recovers the secret. A BB84 control tests how Eve's measurement bias changes detector ordering under asymmetric noise \cite{lo,lee}. The QFT analysis compares ideal and Fez-informed readout and tests how the timing and handling of alarms affect key exposure.
+The study compares pooled check errors, joint-check surprisal, and prepared-state weighting by how often Eve correctly declares the secret before Bob's first alarm under ideal and Fez-informed readout. Stress tests vary when Bob checks and how he responds to an alarm. A BB84 control tests how Eve's basis preference affects detection under asymmetric noise \cite{lo,lee}.
 
 \section{Background}
 \subsection*{Two-pass QFT encoding}
-The two-pass exchange in \cite{papadopoulos} sends an \(n\)-qubit register from Bob to Alice and back. Bob prepares qubit \(j\) with a private phase
+Bob prepares each qubit \(j\) as in~\eqref{eq:private-phase}, using a private phase \(\phi_j\), and sends the \(n\)-qubit register to Alice \cite{papadopoulos}.
 \begin{equation}
   \label{eq:private-phase}
   \lvert \psi_j\rangle
   =\frac{\lvert 0\rangle+e^{i\phi_j}\lvert 1\rangle}{\sqrt{2}},
   \qquad j=0,\ldots,n-1 .
 \end{equation}
-Alice forms a word from payload and hidden check bits, interprets it as \(m\in\{0,\ldots,2^n-1\}\), and multiplies the \(\lvert1\rangle\) component of qubit \(j\) by \(e^{2\pi i m/2^{j+1}}\). Removing Bob's phases yields
+
+Alice encodes the payload and hidden checks as an integer \(m\in\{0,\ldots,2^n-1\}\). She multiplies the \(\lvert1\rangle\) component of qubit \(j\) by \(e^{2\pi i m/2^{j+1}}\) and returns the register. When Bob removes his private phases, he obtains the Fourier state in~\eqref{eq:fourier-state}.
 \begin{equation}
   \label{eq:fourier-state}
   \mathrm{QFT}\lvert m\rangle
   =\frac{1}{\sqrt{2^n}}\sum_{y=0}^{2^n-1} e^{2\pi i my/2^n}\lvert y\rangle .
 \end{equation}
-Bob applies the inverse QFT and measures in the computational basis to recover \(m\). The private-check option uses fresh check positions and values that Alice reveals only after measurement for comparison with the corresponding decoded bits \cite{papadopoulos}. Two- and four-qubit configurations carry four repeated secret bits and four fresh checks per attempt.
+
+Bob applies the inverse QFT and measures in the computational basis to recover \(m\). Alice then reveals her fresh check positions and values for Bob to verify \cite{papadopoulos}. Each attempt carries four repeated secret bits and four fresh checks with either two- or four-qubit blocks.
 
 \subsection*{BB84 basis biases}
-In the BB84 control, Alice and Bob independently choose \(Z\) or \(X\) and retain matched bases \cite{bb84}. Eve intercepts with probability \(f\) and selects \(Z\) with probability \(r\). A wrong-basis measure--resend flips a sifted bit with probability \(1/2\) \cite{scarani}, giving
+Alice and Bob independently choose \(Z\) or \(X\) and keep bits when their bases match \cite{bb84}. Eve intercepts with probability \(f\) and measures in \(Z\) with probability \(r\). A wrong-basis interception flips a retained bit with probability \(1/2\), giving the attack-only rates in~\eqref{eq:bb84-attack-errors} \cite{scarani}.
 \begin{equation}
   \label{eq:bb84-attack-errors}
   a_Z=\frac{f(1-r)}{2}, \qquad a_X=\frac{fr}{2}.
 \end{equation}
-At \(r=1/2\), both attack-only quantum bit error rates are \(f/4\). An independent background flip with probability \(q_b\) in basis \(b\in\{Z,X\}\) produces an error when exactly one mechanism flips the bit, so
+
+At \(r=1/2\), interception alone produces an error rate of \(f/4\) in either basis. With an independent background flip of probability \(q_b\) in basis \(b\in\{Z,X\}\), a bit is wrong if exactly one mechanism flips it. Equation~\eqref{eq:bb84-combined-errors} gives the combined rate.
 \begin{equation}
   \label{eq:bb84-combined-errors}
   p_b=q_b(1-a_b)+(1-q_b)a_b=q_b+(1-2q_b)a_b .
 \end{equation}
-At fixed \(f\), changing \(r\) reallocates attack errors between bases. Equation~\eqref{eq:bb84-combined-errors} supplies the rates used to compare pooled and basis-sensitive detectors.
+In~\eqref{eq:bb84-combined-errors}, changing \(r\) at fixed \(f\) shifts attack errors between bases.
 
 \section{Method and assumptions}
 \subsection*{QFT exchange and interception model}
-Main sessions repeat a four-bit secret for up to 100 attempts. Every two- or four-qubit block receives fresh checks and independent \(\phi_j\sim\mathrm{Unif}[0,2\pi)\). A session fixes \((q_Z,q_X)\). On each leg, the channel independently applies Pauli \(X\), \(Z\), or \(I\) to each qubit with probabilities \(q_Z\), \(q_X\), and \(1-q_Z-q_X\) before interception. The ten profiles are \(\{(q,q)\mid q\in\{0,0.01,0.02,0.04\}\}\) and both orders of \((0.001,0.019)\), \((0.002,0.038)\), and \((0.004,0.076)\). The reference pair comes from \cite{erven}.
+Alice repeats the same four-bit secret for up to 100 attempts with fresh checks and independent phases \(\phi_j\sim\mathrm{Unif}[0,2\pi)\). Before interception on each leg, the channel applies \(X\), \(Z\), or \(I\) to each qubit independently with respective probabilities \(q_Z\), \(q_X\), and \(1-q_Z-q_X\). The sweep tests equal rates of 0, 0.01, 0.02, and 0.04 and both orders of \((0.001,0.019)\), \((0.002,0.038)\), and \((0.004,0.076)\). The pair \((0.002,0.038)\) draws on source visibility in \cite{erven}.
 
-A coalition of \(k\in\{1,2,4\}\) sequential interceptors accesses both legs in transit. Each interceptor hits every qubit independently with \(f\in\{0.005,0.01,0.025\}\), measures in its current \(X/Z\) basis, resends the eigenstate, and shares the record \cite{scarani}. A basis draw selects \(Z\) with \(r\in\{0.1,0.5,0.9\}\). After every passing signal, including a skip, the basis redraws with \(\lambda\in\{0.1,1\}\) or persists across legs and attempts. Crossing \(k,f,r,\lambda\), ten profiles, and two block widths gives 1,080 settings.
+The \(k\in\{1,2,4\}\) Eves act in the same order on both legs. Each Eve independently intercepts a qubit with probability \(f\in\{0.005,0.01,0.025\}\), measures in her current basis, resends the eigenstate, and shares her record \cite{scarani}.
+
+Each Eve draws \(Z\) with probability \(r\in\{0.1,0.5,0.9\}\) and redraws her basis with probability \(\lambda\in\{0.1,1\}\) per signal, even when she skips interception. With basis persistence, each block completes both legs before the next starts. The grid combines \(k,f,r,\lambda\), ten noise profiles, and two block widths for 1,080 settings.
 
 \subsection*{Coalition posterior and recovery}
-The coalition starts with a uniform prior over 16 secrets. After each attempt, the disclosures complete the candidate words. Marginalizing Bob's phases makes the likelihood input maximally mixed. A qubit is informative only when its last forward and first return records both use \(X\). Different interceptors may supply those records. With \(s=+1\) for agreement and \(-1\) for disagreement, the factor is
+The coalition starts with a uniform prior over 16 secrets and fills in each candidate word from Alice's checks. Averaging over Bob's phases gives a maximally mixed input. Only the last forward and first return records inform the posterior, and only if both use \(X\). Different Eves can supply the pair. In~\eqref{eq:record-likelihood}, \(s=+1\) denotes agreement and \(s=-1\) denotes disagreement.
 \begin{equation}
   \label{eq:record-likelihood}
   \Pr(s\mid m,j,\ X\text{-}X)
      =\frac{1+s(1-2q_X)\cos(2\pi m/2^{j+1})}{2}.
 \end{equation}
-Known \(q_X\) supplies each factor. Candidate-independent terms cancel, and Bayes' rule updates the posterior from the remaining product. Interception stops when one candidate reaches \(0.99\). Correct recovery requires a true declaration before Bob's first alarm, or by the cap when no alarm occurs. A partial-attempt budget counts only declarations from completed attempts. An alarm tied with a declaration takes priority.
+The coalition uses Bayes' rule with the product of the likelihood factors at the known \(q_X\).
+
+Eve declares a secret and stops intercepting when its posterior reaches \(0.99\). A correct declaration counts only on a completed attempt before Bob's first alarm, or by the cap if he raises none. Bob's alarm takes precedence on ties.
 
 \subsection*{QFT check scores and alarm rules}
-The pooled score counts mismatches. The joint score sums the negative log noise-only probability of each observed block pattern, using its observed prefix at a partial-block look. Both model-based scores use Bob's phases, the disclosures, link rates, and readout model, then average over compatible payloads. For noise-only mismatch probability \(0<q_i<1\) and mismatch indicator \(e_i\), the prepared-state contribution is
+The pooled score counts mismatches. Joint-check surprisal sums negative log noise-only probabilities of full or partial block patterns. The joint and prepared-state scores average over compatible payloads given the phases, checks, noise, and readout. For check \(i\), the prepared-state score in~\eqref{eq:prepared-score} uses mismatch probability \(0<q_i<1\) and indicator \(e_i\).
 \begin{equation}
   \label{eq:prepared-score}
   (e_i-q_i)\frac{1-2q_i}{q_i(1-q_i)}.
 \end{equation}
 Deterministic checks contribute zero for the expected outcome and \(+\infty\) for an impossible one.
 
-Noise-only calibration standardizes each scheduled look by its evidence-length mean and standard deviation. The 95th percentile of the maximum standardized score sets the cutoff, with randomized exact ties fitted to a \(5\%\) schedule-wide false-alarm target. Main fits use 1,000 or 10,000 sessions per group. Extensions use 4,096, and an independent 4,096-session set measures false alarms.
+Bob standardizes each score using the noise-only mean and standard deviation for its check count. He fits the cutoff to the 95th percentile of the per-session maxima across decisions and randomizes ties to target \(5\%\) false alarms. Fits use 1,000 or 10,000 sessions per group in the main sweep and 4,096 in extensions. Each group uses 4,096 independent noise-only trials for evaluation.
 
-Budgets \(C\in\{20,50,100\}\) use a final look or looks at \(\lceil0.25C\rceil\), \(\lceil0.5C\rceil\), and \(C\). The reported 100-attempt comparison uses a 10,000-session fit and looks at attempts 25, 50, and 100. Stress schedules use \((25,50,100)\%\), \((10,50,90,100)\%\), the final two attempts, or two to four random looks including the cap.
+\newpage
+\subsection*{QFT decision schedules and alarm response}
+For each retained-check budget \(C\in\{20,50,100\}\), Bob checks only at \(C\) or at \(\lceil0.25C\rceil\), \(\lceil0.5C\rceil\), and \(C\). The 100-attempt comparison fits the cutoff on 10,000 sessions and checks at attempts 25, 50, and 100, with 400 checks by the cap. Stress decisions fall at \((25,50,100)\%\) or \((10,50,90,100)\%\) of the cap, at the final two attempts, or at two to four random attempts including the cap.
 
-Immediate rejection ends the exchange at the first alarm. Reset clears early evidence, retains the fitted cutoff, and standardizes later scores by the new window length as Alice repeats the same secret. A final alarm rejects. At the cap, acceptance requires policy permission and agreement between Bob's decoded key and Alice's. An accepted key is exposed when the coalition declares the true secret by the cap.
+Under immediate rejection, Bob ends the exchange at his first alarm. Under reset, he clears evidence at an interim alarm and standardizes scores by the new evidence length. The cutoff and secret stay the same. Bob rejects the key if he raises a final alarm. He accepts at the cap if the policy allows it and his key matches Alice's secret. An accepted key is exposed if Eve correctly declares it by the cap.
 
 \subsection*{BB84 detector comparison}
-The control draws four equal-probability prepared-state counts jointly, then draws binomial errors using~\eqref{eq:bb84-combined-errors}. Pooled QBER, \(U_2\), and \(U_4\) share these samples. The conditioned scores apply the weight in~\eqref{eq:prepared-score} to observed-minus-expected errors within each basis or state.
+The control draws counts for four equally likely prepared states and then draws binomial errors at the rates in~\eqref{eq:bb84-combined-errors}. Pooled quantum bit error rate (QBER), \(U_2\), and \(U_4\) share the samples. The rules use the weight in~\eqref{eq:prepared-score} by basis for \(U_2\) and by state for \(U_4\).
 
-A known-rate baseline and four independent fits use \(M\in\{1000,10000\}\) checks per state. Given \(C_s\) errors, \(U_4\) uses \(\widehat q_s=(C_s+1/2)/(M+1)\). The \(U_2\) fit pools counts and errors by basis and averages its two state rates. Final-decision calibration and evaluation use separate sets of 5,000 trials per condition. Scheduled analysis uses 3,000 for each set, standardizes cumulative scores with fitted noise-only moments, and calibrates the maximum. Both analyses randomize cutoff ties for a \(5\%\) overall target.
+The known-rate control provides a reference for four independent fits at each calibration size \(M\in\{1000,10000\}\) checks per state. Given \(C_s\) errors in state \(s\), \(U_4\) uses \(\widehat q_s=(C_s+1/2)/(M+1)\). The \(U_2\) rule averages the two state rates and groups the check counts within each basis.
 
-The basis-bias figure uses 100 sifted checks, \(f=0.025\), \(r\in\{0.1,0.5,0.9\}\), the \((0.002,0.038)\) profile, and four 10,000-check fits. Panels share evaluation trials across fits and report their mean and range. Final and scheduled panels use separate streams.
+The final-only rule uses 5,000 trials each for cutoff fitting and evaluation. The scheduled rule uses 3,000 each and fits on the maximum standardized score across decisions. Both randomize ties to target \(5\%\) false alarms.
+
+Figure~\ref{fig:bb84} compares Eve's basis preferences \(r\in\{0.1,0.5,0.9\}\) at 100 sifted checks, \(f=0.025\), and \((q_Z,q_X)=(0.002,0.038)\). It shows the mean and range across four fits of 10,000 checks per state. All fits within a schedule share evaluation trials.
 
 \subsection*{Fez benchmarks and simulated readout}
-Qubit 0 controls on \texttt{ibm\_fez} estimate both opposite-bit assignment probabilities from two circuits per prepared \(Z\) value and 4,096 shots per circuit. Fez-informed simulation applies them independently to decoded bits. Ideal and Fez-informed modes share channel noise, interception, declarations, and pre-readout words. Each has its own alarm calibration.
+The IBM Fez benchmark measures preparation and readout errors on qubit 0 using two circuits per prepared \(Z\) value and 4,096 shots each. The simulation applies those rates independently to Bob's decoded bits and fits a separate cutoff for each readout model on the shared paths.
 
-Decoder benchmarks cover every two- and four-bit word with a computational control and a Fourier preparation followed by inverse QFT. Each circuit uses 4,096 shots. Transpilation uses optimization level 1, seed 20261028, and initial layouts 0--1 or 0--3. Any wrong output bit counts as a word error.
+For each two- and four-bit word, the benchmark runs a computational control and a Fourier preparation followed by inverse QFT, with 4,096 shots each. The transpiler uses optimization level 1, seed 20261028, and initial layouts 0--1 or 0--3. Any wrong bit counts as a word error.
+
+\subsection*{Rationale for the expanded sweep}
+Eve rarely recovered the secret before Bob's alarm in the main comparison. The expanded sweep tests when larger or \(X\)-only coalitions, more frequent interception, and more attempts make recovery possible. It replays attacks to compare Bob's schedules and responses. The added widths vary the check layout, and the 16-qubit blocks carry more checks.
 
 \subsection*{Paired sweep and reproduction}
-The 1,251-setting physical sweep extends coalition size, basis preference, width, and attempt cap. Each setting has 1,024 attacked sessions balanced over 16 secrets. Four settings add 9,216 independent sessions for 10,240 total. Main and confirmation seeds are 20261122 and 20261123. Pooled results use the initial 1,024, and shared held-out noise is counted once per calibration group.
+Each of 1,251 settings starts with 1,024 attacked sessions split evenly across the 16 secrets (seed 20261122). Four settings each add 9,216 independent sessions (seed 20261123). The aggregate comparison uses the initial sessions and counts each calibration group's noise-only holdout once.
 
-Reproduction runs \texttt{python -m quantum\_study.qft\_sweep} first with \texttt{--pilot} and \texttt{--work-dir}, then with the same work directory and a separate \texttt{--output}. The rerun reproduced all three tables from the saved Fez counts. \href{https://github.com/Napieraj2/Quantum/tree/3029e67eff667221a56d6479eba96d2e5bd025e4}{Sweep source snapshot.}
+A repeat of the sweep using the saved Fez counts reproduced all three result tables. The \href{https://github.com/Napieraj2/Quantum/tree/3029e67eff667221a56d6479eba96d2e5bd025e4}{source snapshot} preserves the implementation used for the rerun.
 
+\clearpage
 \section{Results}
 \subsection*{QFT detector comparison}
-Prepared-state weighting yielded the most recoveries before alarm in both readout models. Table~\ref{tab:qft-detectors} gives the totals and paired differences. Figure~\ref{fig:qft} shows how recovery varies with interception. A separate 10,240-session confirmation with two qubits per block, fresh draws at \(r=(0.1,0.9)\), \(f=0.025\), and \((q_Z,q_X)=(0.002,0.038)\) yielded zero recoveries before alarm for every detector and readout model.
+In the 100-attempt comparison, Eve recovered the secret before Bob's alarm most often under the prepared-state rule (Table~\ref{tab:qft-detectors}). With budgets of 20 and 50 retained checks, she never recovered the secret before an alarm. With 100 retained checks, she recovered twice under each final-only rule and once or twice under each scheduled rule.
+
+In a 10,240-session confirmation, Eve never recovered the secret before an alarm under any detector or readout model. That run used two-qubit blocks, fresh basis draws at \(r=(0.1,0.9)\), \(f=0.025\), and \((q_Z,q_X)=(0.002,0.038)\).
 
 \begin{table}[!htbp]
   \centering
-  \caption{QFT outcomes across 1,080 settings with decisions at attempts 25, 50, and 100. Each detector and mode uses 1,105,920 attacked sessions and 81,920 distinct noise-only sessions. All paired recoveries that occurred in one mode alone used 2.5\% interception.}
+  \caption{Bob evaluated the QFT score at attempts 25, 50, and 100, after retaining 100, 200, and 400 checks. Across 1,080 settings, each detector and readout model used 1,105,920 attacked sessions and 81,920 distinct noise-only sessions. Every recovery exclusive to one readout model occurred at 2.5\% interception.}
   \label{tab:qft-detectors}
   \small
   \begin{tabular}{lrrrrrr}
@@ -140,23 +160,24 @@ Prepared-state weighting yielded the most recoveries before alarm in both readou
 \begin{figure}[!htbp]
   \centering
   \includegraphics[width=\linewidth]{proposal_recovery_readout.png}
-  \caption{QFT recovery concentrates at 2.5\% interception per Eve per signal per leg. Upper panels show recovery before alarm with 95\% Wilson intervals and 368,640 attacked sessions per point. The lower-left panel compares matched recovery shares. Fez-informed readout increased pooled and joint recoveries and reduced prepared-state recoveries at 2.5\%. The lower right shows held-out false-alarm medians and ranges.}
+  \caption{Most QFT recoveries occurred at 2.5\% interception per Eve, per signal, per leg. Each recovery point uses 368,640 attacked sessions, and the 95\% Wilson intervals describe sampling uncertainty for the tested grid and fitted rules. The false-alarm panel shows the median and range across calibration groups.}
   \label{fig:qft}
 \end{figure}
 
+\clearpage
 \subsection*{Alarm timing and key acceptance}
-The stress setting uses two-qubit blocks, pooled check errors, \((q_Z,q_X)=(0.002,0.038)\), and 16 \(X\)-basis interceptors with \(f=0.025\). Figure~\ref{fig:timing} illustrates the timing in an earlier 100-attempt run. Table~\ref{tab:timing} compares two decision schedules on the same 200-attempt paths.
+The stress setting uses two-qubit blocks, pooled check errors, \((q_Z,q_X)=(0.002,0.038)\), and 16 \(X\)-basis interceptors with \(f=0.025\). Figure~\ref{fig:timing} shows when Bob or Eve acted first in an earlier 100-attempt run. Table~\ref{tab:timing} compares two decision schedules on the same 200-attempt paths.
 
 \begin{figure}[!htbp]
   \centering
   \includegraphics[width=\linewidth]{../results/qft_alarm_recovery_timing.png}
-  \caption{First events in the earlier 100-attempt stress run with 1,024 attacked sessions. The dashed lines mark decisions at attempts 25, 50, and 100. Eve completed 159 of the 182 recoveries before the first decision.}
+  \caption{The figure shows which event occurred first in 1,024 attacked sessions with ideal readout, a 100-attempt cap, and seed 20261122. The dashed lines mark Bob's decisions at attempts 25, 50, and 100. Eve completed 159 of the 182 recoveries before the first decision.}
   \label{fig:timing}
 \end{figure}
 
 \begin{table}[!htbp]
   \centering
-  \caption{Correct recoveries before Bob's first alarm out of 10,240 attacked sessions per schedule and readout model, with rejection on the first alarm. The later schedule leaves 198 complete attempts before Bob's first decision.}
+  \caption{Each schedule and readout model uses 10,240 attacked sessions. Correct declarations count before Bob's first alarm, or by the cap if he raises none. Bob rejects the key at his first alarm. The later schedule gives Eve 198 complete attempts before Bob's first decision.}
   \label{tab:timing}
   \begin{tabular}{lrr}
     \toprule
@@ -168,11 +189,11 @@ The stress setting uses two-qubit blocks, pooled check errors, \((q_Z,q_X)=(0.00
   \end{tabular}
 \end{table}
 
-With decisions fixed at attempts 50, 100, and 200, resetting early alarms reduced noise-only rejections and increased exposed acceptances in both readout models (Table~\ref{tab:reset}).
+With decisions at attempts 50, 100, and 200, clearing evidence after an early alarm reduced rejections due to noise alone. Bob also accepted more keys that Eve had recovered in both readout models (Table~\ref{tab:reset}).
 
 \begin{table}[!htbp]
   \centering
-  \caption{Alarm-policy outcomes per 4,096 noise-only and 10,240 attacked sessions. Exposed keys are accepted keys Eve recovered. Percentages use all attacked sessions. Transmission costs count qubits on both legs.}
+  \caption{Each policy and readout model uses 4,096 noise-only and 10,240 attacked sessions. An exposed key is an accepted key that Eve recovered. The percentages use all attacked sessions, and the transmission costs count qubits sent on both legs.}
   \label{tab:reset}
   \small
   \setlength{\tabcolsep}{4.5pt}
@@ -190,43 +211,38 @@ With decisions fixed at attempts 50, 100, and 200, resetting early alarms reduce
   \end{tabular}
 \end{table}
 
+\clearpage
 \subsection*{BB84 control under asymmetric noise}
-Eve's measurement bias reversed the BB84 detector ranking under both schedules (Figure~\ref{fig:bb84} and Table~\ref{tab:bb84-rates}).
+The BB84 detectors changed rank as Eve's basis preference changed (Figure~\ref{fig:bb84}). Table~\ref{tab:bb84-rates} gives the observed false-alarm rates for the same fitted rules.
 
 \begin{figure}[!htbp]
   \centering
   \includegraphics[width=\linewidth]{bb84_eve_basis.png}
-  \caption{BB84 alarm rates at 2.5\% interception and \((q_Z,q_X)=(0.002,0.038)\) \cite{erven}. Whiskers span four calibration fits of 10,000 checks per state. The line marks the 5\% false-alarm target. As Eve shifts from \(X\) to \(Z\), errors move to the higher-noise \(X\) basis and weighted alarm rates fall below pooled QBER by \(P(Z)=0.9\).}
+  \caption{The curves show BB84 alarm rates at 2.5\% interception and \((q_Z,q_X)=(0.002,0.038)\) \cite{erven}. Whiskers span the range across four independent fits of 10,000 checks per state. The line marks the 5\% false-alarm target. As Eve favors \(Z\), her interception causes more errors in Bob's noisier \(X\) basis. At \(P(Z)=0.9\), both weighted detectors alarmed less often than the pooled rule.}
   \label{fig:bb84}
 \end{figure}
 
 \begin{table}[!htbp]
   \centering
-  \caption{BB84 rates in Figure~\ref{fig:bb84}. The final schedule checks at 100 sifted bits and uses 5,000 held-out trials per fit. The other schedule checks at 25, 50, and 100 bits and uses 3,000. Fits share trials within each schedule.}
+  \caption{The table shows held-out false-alarm rates for the fits in Figure~\ref{fig:bb84}. The final-only rule checks at 100 sifted bits and shares 5,000 trials across fits. The scheduled rule checks at 25, 50, and 100 bits and shares 3,000 trials.}
   \label{tab:bb84-rates}
   \small
-  \begin{tabular}{llrrrr}
+  \begin{tabular}{lrr}
     \toprule
-    & & & \multicolumn{3}{c}{Alarm rate by Eve's \(P(Z)\)} \\
-    \cmidrule(lr){4-6}
-    Schedule & Detector & False alarms & 0.1 & 0.5 & 0.9 \\
+    Detector & Final only & Scheduled \\
     \midrule
-    Final     & Pooled QBER & 4.50\% & 11.80\% & 11.68\% & 10.50\% \\
-              & \(U_2\)    & 5.70\% & 35.22\% & 24.06\% & 10.02\% \\
-              & \(U_4\)    & 5.24\% & 33.63\% & 21.77\% & 8.64\% \\
-    \addlinespace
-    Scheduled & Pooled QBER & 4.50\% & 9.30\% & 10.38\% & 10.20\% \\
-              & \(U_2\)    & 4.27\% & 31.30\% & 19.63\% & 7.57\% \\
-              & \(U_4\)    & 4.48\% & 31.10\% & 19.68\% & 7.82\% \\
+    Pooled QBER & 4.50\% & 4.50\% \\
+    \(U_2\)    & 5.70\% & 4.27\% \\
+    \(U_4\)    & 5.24\% & 4.48\% \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:bb84-power} gives exact single-decision power with known background rates. In a separate noise-free transmit-and-sift control, 400,000 transmitted rounds per interception fraction produced sifted error rates within approximately 2.13 binomial standard errors of the \(f/4\) prediction in~\eqref{eq:bb84-attack-errors}.
+Table~\ref{tab:bb84-power} gives the exact probability of detecting an attack at a single decision with known background rates. A separate noise-free control simulated 400,000 transmissions at each interception fraction and kept the bits for which the bases matched. Its sifted error rates differed from the \(f/4\) prediction in~\eqref{eq:bb84-attack-errors} by at most about 2.13 binomial standard errors.
 
 \begin{table}[!htbp]
   \centering
-  \caption{Exact BB84 single-decision power at \(f=0.025\) and \(r=0.5\) with 25 retained bits per prepared state, known background rates, and nonrandomized cutoffs.}
+  \caption{The exact BB84 calculation uses one decision, \(f=0.025\), \(r=0.5\), 25 retained bits per prepared state, and known background rates. The nonrandomized cutoffs yield different false-alarm rates.}
   \label{tab:bb84-power}
   \begin{tabular}{lrr}
     \toprule
@@ -238,12 +254,15 @@ Table~\ref{tab:bb84-power} gives exact single-decision power with known backgrou
   \end{tabular}
 \end{table}
 
+When Alice and Bob choose bases independently and uniformly, each retained check requires two transmissions on average. A final-only decision at 100 retained checks therefore requires 200 transmissions in expectation. With scheduled decisions, sessions averaged about 195 transmissions under noise alone and 164--191 under interception, depending on the detector and Eve's basis preference.
+
+\clearpage
 \subsection*{Hardware benchmark on IBM Fez}
-Table~\ref{tab:decoder} gives the assignment rates used in the simulation and separate decoder measurements that combine preparation, compiled operations, and readout.
+The Fez-informed simulation uses the single-qubit assignment error rates in Table~\ref{tab:decoder}. The separate decoder measurements include errors from state preparation, compiled operations, and readout.
 
 \begin{table}[!htbp]
   \centering
-  \caption{Measured errors on IBM Fez. The single-qubit rows count wrong \(Z\)-basis readouts of known prepared bits on qubit 0. The decoder rows count a word error when any measured bit differs from the prepared word.}
+  \caption{The table reports errors measured on IBM Fez. In the single-qubit controls, the benchmark counts an error when the \(Z\)-basis readout of qubit 0 differs from the prepared bit. In the decoder benchmark, any bit mismatch counts as a word error.}
   \label{tab:decoder}
   \begin{tabular}{lrr}
     \toprule
@@ -261,31 +280,33 @@ Table~\ref{tab:decoder} gives the assignment rates used in the simulation and se
 \FloatBarrier
 \section{Discussion and limitations}
 \subsection*{Detector comparison}
-The QFT study extends the ideal-channel analysis in \cite{papadopoulos} to noisy links, scheduled alarms, and repeated-secret recovery. Prepared-state weighting had the highest recovery count in Table~\ref{tab:qft-detectors}. It uses marginal mismatch probabilities. Joint-check surprisal retains the probability of each complete block pattern.
+Prepared-state weighting scores individual mismatches, while joint-check surprisal scores patterns within blocks. Table~\ref{tab:qft-detectors} weights all 1,080 settings equally. False-alarm rates ranged from 4.00\% to 6.59\% across calibration groups, so the counts compare the fitted rules. The BB84 comparison likewise reflects the observed false-alarm rates in Table~\ref{tab:bb84-rates}.
 
-The BB84 control shows that weighting depends on which basis Eve disturbs. Basis-separated analysis in \cite{lo} motivates the basis rates. Figure~\ref{fig:bb84} gives basis weighting its highest response when Eve disturbs the lower-noise \(Z\) basis. Pooled QBER responds more strongly when the disturbance shifts toward the higher-noise \(X\) basis.
+\paragraph{Finite calibration.}
+The reference-profile runs fit noise rates from 1,000 or 10,000 observations per rate. They fit separate cutoffs at the known rates, estimates, and corners of joint 95\% confidence regions \cite{mannalath}. At \(P(Z)=0.1\), scheduled BB84 \(U_4\) detection at the tested corners ranged from 20.59\% to 32.57\% with 1,000 observations and from 29.26\% to 32.49\% with 10,000. False-alarm rates ranged from 4.97\% to 5.70\%.
 
-All detectors target a \(5\%\) false-alarm probability. Held-out rates vary across fitted rules. The QFT totals weight 1,080 settings equally, and their Wilson intervals summarize session-level sampling uncertainty. Deployment predictions also require frequencies for the channel and attack conditions.
+A separate ideal-readout run used the 100-attempt QFT confirmation setting. The prepared-state detector raised alarms in 65.48--67.24\% of attacked sessions. Eve never recovered the secret before alarm on 4,096 shared attack paths. False-alarm rates ranged from 4.98\% to 5.42\% across detectors.
 
 \subsection*{Alarm timing and acceptance}
-Table~\ref{tab:timing} replays shared attack paths under separately calibrated schedules. A first decision at attempt 199 gives the coalition up to 198 complete attempts to collect records. Table~\ref{tab:reset} fixes the decision times and cutoff. Resetting clears Bob's evidence as Alice continues sending the same secret. The coalition retains its records and declarations. This mechanism lowers final noise-only rejection and raises exposed acceptance.
+Table~\ref{tab:timing} compares separately calibrated schedules on the same paths. The schedules vary when and how often Bob decides. Table~\ref{tab:reset} holds the decision times and cutoff fixed. When Bob clears evidence, the coalition keeps its records and Alice repeats the secret. Bob rejects fewer noise-only sessions and accepts more keys that Eve has recovered.
 
 \subsection*{Information in Eve's modeled records}
-Let \(K\) be the uniform four-bit secret, \(T_t\) the coalition's records and Alice's check disclosures through attempt \(t\), and \(p_t\) the posterior over 16 secrets. The expected entropy reduction is
+Let \(K\) be the uniform four-bit secret and \(T_t\) the coalition's records and Alice's check disclosures through attempt \(t\). The exchange continues regardless of alarms, and Eve stops intercepting when she declares the secret. Equation~\eqref{eq:transcript-information} gives the expected entropy reduction for posterior \(p_t\).
 \begin{equation}
   \label{eq:transcript-information}
   I(K;T_t)=4-\mathbb{E}[H(p_t)].
 \end{equation}
 
-For independent interceptions and fresh bases, let \(p_{XX}\) be the per-signal probability that both endpoint records use \(X\) while interception continues. The agreement probability in~\eqref{eq:record-likelihood} lies between \(q_X\) and \(1-q_X\). A binary outcome contributes at most \(C=1-h_2(q_X)\) bits for binary entropy \(h_2\). With \(N\) positions per attempt, at most \(Nt p_{XX}\) informative pairs occur in expectation before the coalition declares.
+With independent interceptions and fresh bases, \(p_{XX}\) is the probability of an \(X\) pair on one signal while Eve intercepts. Equation~\eqref{eq:record-likelihood} bounds the agreement probability between \(q_X\) and \(1-q_X\), so each pair gives at most \(C=1-h_2(q_X)\) bits, where \(h_2\) is binary entropy. With \(N\) positions per attempt, Eve obtains at most \(Nt p_{XX}\) pairs in expectation through attempt \(t\).
 
-For the lower bound, a first-qubit \(X\) pair reveals the least significant secret bit through a flip with probability \(q_X\), since \(\cos(\pi m)=(-1)^m\) in~\eqref{eq:record-likelihood}. Let \(B\) be the blocks per attempt and \(\rho\) the probability that a block's least significant bit carries a secret bit. The two- and four-qubit layouts place distinct secret bits in eligible blocks. First-attempt pairs and the chain rule give
+\newpage
+A first-qubit \(X\) pair gives a noisy observation of the block's least significant bit, with flip probability \(q_X\), because \(\cos(\pi m)=(-1)^m\) in~\eqref{eq:record-likelihood}. Let \(B\) be the number of blocks per attempt and \(\rho\) the probability that this position carries a secret bit. The two- and four-qubit layouts place distinct secret bits in eligible blocks. First-attempt pairs and the chain rule give the bounds in~\eqref{eq:transcript-bounds}.
 \begin{equation}
   \label{eq:transcript-bounds}
   B\rho p_{XX} C \;\leq\; I(K;T_t) \;\leq\; \min\{4,Nt p_{XX}C\},\qquad t\geq 1.
 \end{equation}
 
-A tighter upper bound uses check positions, disclosed values, and qubit index. Let \(a\) and \(b\) be the minimum and maximum \(X\)-agreement probabilities over compatible words. Concavity bounds a pair by the channel capacity maximized over the weight \(u\) on \(b\)
+A tighter upper bound uses check positions, disclosed values, and the qubit index. Let \(a\) and \(b\) be the minimum and maximum \(X\)-agreement probabilities over compatible words. By concavity, the expression in~\eqref{eq:binary-capacity} bounds the information in one pair by maximizing over the weight \(u\) on \(b\).
 \begin{equation}
   \label{eq:binary-capacity}
   \max_{0\leq u\leq1}
@@ -297,7 +318,7 @@ For the two-interceptor, two-qubit confirmation, \(N=8\), \(B=4\), \(\rho=1/2\),
 
 \begin{table}[!htbp]
   \centering
-  \caption{Information in the coalition's records after 100 attempts for the two-interceptor, two-qubit confirmation setting. The Monte Carlo estimate and its standard error (SE) use 4,096 simulated transcripts.}
+  \caption{The bounds describe information in full 100-attempt transcripts for the two-interceptor confirmation with two-qubit blocks. The Monte Carlo estimate and standard error (SE) use 4,096 paths generated with seed 7120.}
   \label{tab:information}
   \begin{tabular}{lr}
     \toprule
@@ -311,17 +332,13 @@ For the two-interceptor, two-qubit confirmation, \(N=8\), \(B=4\), \(\rho=1/2\),
   \end{tabular}
 \end{table}
 
-The entropy estimate measures partial information. The confirmation counts correct \(99\%\)-confidence declarations before Bob's first alarm. Accepted-key leakage requires conditioning on Bob's decision and any disclosed alarm or acceptance information.
+The entropy estimate measures partial information about the secret. The confirmation counts how often Eve declared the correct secret with at least \(99\%\) posterior confidence before Bob's first alarm. To estimate leakage among accepted keys, the analysis would need to condition on Bob's decision and any public record of alarms or acceptance.
 
-\subsection*{Model limitations and follow-up tests}
-The coalition accesses in-transit signals and classical \(X\)- or \(Z\)-basis intercept--resend records. Each session uses fixed Pauli rates supplied to the QFT scores. Operation requires rate estimation, temporal tracking, and calibration uncertainty. Finite-sample bounds in \cite{mannalath} offer a starting point.
-
-The Fez-informed model draws independent decoded-bit errors from assignment rates measured on one qubit. Table~\ref{tab:decoder} combines preparation, compiled-circuit, and readout errors on the tested layouts. A full-exchange hardware model requires both links, layout-dependent gate errors, and readout correlations.
-
-The stress tests retransmit one four-bit secret. A matched-budget fresh-secret study would isolate the effect of reuse. QFT costs include transmissions through rejection or the cap. A BB84 stopping-cost study must also count signals discarded during sifting.
+\subsection*{Model limitations}
+The QFT simulation assumes fixed Pauli noise and limits Eve to in-transit intercept--resend with classical records. The Fez-informed runs draw independent assignment errors at rates measured on one qubit. The decoder benchmark captures errors from preparation, compiled operations, and readout on specific layouts. A full hardware model would include both links and correlated readout errors. Repeating the comparison with fresh secrets at the same check budget would isolate the effect of reuse.
 
 \section{Conclusion}
-Prepared-state weighting produced the most recoveries before alarm across the 1,080 QFT settings. The stress tests show that late decisions and evidence resets can expand the coalition's opportunity to recover a reused secret. These findings apply to the modeled four-bit secret, classical intercept--resend, and known fixed link-noise rates.
+Across the 100-attempt QFT comparison, Eve recovered the secret before Bob's first alarm most often under the prepared-state rule. In the stress tests, the later schedule gave Eve more time to recover before Bob's first decision. Bob accepted more keys that Eve had recovered when he cleared his evidence and Alice continued to use the same secret. These findings apply to the modeled four-bit secret, intercept--resend with classical records, and fixed link-noise rates.
 
 \paragraph{Contributions.}
 Andrew Napieraj led circuit implementation, calibration, simulation, and the hardware benchmark. Ian Chuang led independent BB84 power and recovery checks and the literature review. Both contributed to the proposal and interpretation.

@@ -1,5 +1,6 @@
 """Editable QFT profiles, published settings, and alarm schedule construction."""
 
+from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import product
@@ -25,6 +26,7 @@ SWEEP_PROFILES = {
 PUBLISHED_RESULTS = Path(__file__).resolve().parents[1] / "results/qft_readout_sweep"
 MODES = ("ideal", "hardware_informed")
 FIXED_LOOK_FRACTIONS = (0.25, 0.5, 1.0)
+EXTENDED_SCHEDULE_STUDIES = ("stress", "mixed")
 SETTING_FIELDS = (
     "setting_id", "study", "block_qubits", "attempts", "noise_name", "q_z", "q_x",
     "eve_count", "intercept_probability", "eve_z_probabilities", "redraw_probability",
@@ -66,13 +68,19 @@ class SweepSetting:
     setting_id: str = field(init=False)
 
     def __post_init__(self):
-        physical = (
-            self.study, self.noise_name, self.block_qubits, self.attempts,
-            self.q_z, self.q_x, self.eve_z_probabilities, self.intercept_probability,
-            self.redraw_probability, self.schedule, "uniform_repeated_4bit",
-        )
+        physical = (self.study, self.noise_name, *self.physical_parameters)
         digest = sha256(json.dumps(physical, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
         object.__setattr__(self, "setting_id", f"setting-{digest[:20]}")
+
+    @property
+    def physical_parameters(self):
+        # The label is kept in published IDs for reproducibility, but custom
+        # profiles cannot use aliases to count the same physical setting twice.
+        return (
+            self.block_qubits, self.attempts, float(self.q_z), float(self.q_x),
+            tuple(map(float, self.eve_z_probabilities)), float(self.intercept_probability),
+            float(self.redraw_probability), self.schedule, "uniform_repeated_4bit",
+        )
 
     @property
     def schedule(self):
@@ -86,7 +94,7 @@ class SweepSetting:
     def calibration_name(self):
         family = "proposal" if self.study == "proposal" else "attempts"
         return ":".join(map(str, (
-            family, self.block_qubits, self.attempts, self.q_z, self.q_x,
+            family, self.block_qubits, self.attempts, float(self.q_z), float(self.q_x),
         )))
 
     def fields(self, *, compact=True):
@@ -103,23 +111,38 @@ class SweepSetting:
 
 
 def _published_settings():
-    rows = json.loads((PUBLISHED_RESULTS / "manifest.json").read_text(encoding="utf-8"))["settings"]
+    manifest = json.loads((PUBLISHED_RESULTS / "manifest.json").read_text(encoding="utf-8"))
+    rows = manifest["settings"]
     settings = []
     for row in rows:
         fields = {key: value for key, value in row.items() if key not in ("setting_id", "eve_count")}
         fields["eve_z_probabilities"] = tuple(json.loads(fields["eve_z_probabilities"]))
         setting = SweepSetting(**fields)
-        if setting.setting_id != row["setting_id"] or setting.study == "custom":
+        if (setting.setting_id != row["setting_id"] or setting.eve_count != row["eve_count"]
+                or setting.study not in ("proposal", "stress", "mixed", "width")):
             raise ValueError("The published manifest contains an invalid published setting")
         settings.append(setting)
+    if not settings or len(settings) != manifest["physical_settings"] or len({
+        setting.setting_id for setting in settings
+    }) != len(settings):
+        raise ValueError("The published manifest has missing or duplicate settings")
     return settings
 
 
 def group_settings(settings):
     """Group settings by calibration, with expensive groups scheduled first."""
-    groups = {}
+    plans = {}
     for setting in settings:
-        groups.setdefault(setting.calibration_name, []).append(setting)
+        key = setting.calibration_name, setting.study in EXTENDED_SCHEDULE_STUDIES
+        plans.setdefault(key, []).append(setting)
+    # Preserve the original seed names for the published groups. Only a group
+    # with both catalog types needs a suffix to separate its calibration.
+    families_per_name = Counter(name for name, _ in plans)
+    groups = {
+        (name if families_per_name[name] == 1
+         else f"{name}:{'extended' if extended else 'fixed'}"): members
+        for (name, extended), members in plans.items()
+    }
     return dict(sorted(groups.items(), key=lambda item: (
         item[1][0].block_qubits >= 8,
         len(item[1]) * item[1][0].block_qubits * item[1][0].attempts,
@@ -148,6 +171,6 @@ def build_settings(profile_name=None):
             raise ValueError("Supply at least one Eve and keep Eve probabilities in [0, 1]")
         settings.append(SweepSetting("custom", name, width, cap, q_z, q_x,
                                      tuple(biases), intercept, redraw))
-    if not settings or len(settings) != len({s.setting_id for s in settings}):
+    if not settings or len(settings) != len({s.physical_parameters for s in settings}):
         raise ValueError("Sweep profiles must expand to at least one setting without duplicates")
     return settings

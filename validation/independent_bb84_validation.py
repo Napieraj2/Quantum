@@ -309,7 +309,7 @@ def normal_power(name, cutoff, n, q, p):
         weights = (1 - 2 * detector_baseline) / (
             detector_baseline * (1 - detector_baseline)
         )
-        mean = float(np.dot(weights * n, p - q))
+        mean = float(np.dot(weights * n, p - detector_baseline))
         variance = float(np.dot(weights * weights * n, p * (1 - p)))
         boundary = cutoff
     else:

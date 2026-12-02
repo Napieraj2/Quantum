@@ -24,6 +24,7 @@ from quantum_study.qft_exchange import (
     _prepared_state_increments,
     _readout_distribution,
     _rotations,
+    simulate_paired_paths,
     simulate_paths,
 )
 from quantum_study.qft_study import (
@@ -45,7 +46,7 @@ from quantum_study.qft_sweep_scoring import (
 )
 
 
-# Independent full-density known answers for Papadopoulos–Linvill §4.1,
+# Frozen full-density reference values for Papadopoulos–Linvill §4.1,
 # Eqs. (1)–(3), with the proposal's local X(q_z)/Z(q_x) channel on both legs.
 # The Eve fixture phase-twirls the input exactly to I/2**q before applying the
 # ordered record projectors; the check fixture applies Scr, Enc, Scr†, and QFT†.
@@ -185,6 +186,20 @@ class QFTStudyTests(unittest.TestCase):
                     )
             self.assertEqual(len(captured), 2)
             np.testing.assert_array_equal(*captured)
+
+    def test_paired_exchange_rejects_wrappers_sharing_one_bit_generator(self):
+        generator = np.random.PCG64(17)
+        with self.assertRaisesRegex(ValueError, "separate bit generators"):
+            simulate_paired_paths(
+                np.random.Generator(generator),
+                endpoint_modes={"ideal": (0.0, 0.0)},
+                endpoint_rngs={"ideal": np.random.Generator(generator)},
+                trials=8, qubits=2, q_z=0.002, q_x=0.038, attempts=4,
+            )
+
+    def test_alarm_policy_comparison_rejects_duplicate_coalitions(self):
+        with self.assertRaisesRegex(ValueError, "coalition_sizes must be unique"):
+            run_qft_alarm_comparison(coalition_sizes=(1, 2, 1))
 
     def test_interim_alarm_reset_uses_only_checks_from_the_new_window(self):
         totals = np.array([[2, 5, 5, 5], [0, 0, 0, 6], [0, 5, 9, 14], [0, 0, 0, 0]])
@@ -532,7 +547,7 @@ class QFTStudyTests(unittest.TestCase):
         )
         np.testing.assert_array_equal(comparison["accepted_sessions"], 0)
 
-    def test_zero_readout_switch_preserves_seeded_public_results(self):
+    def test_implicit_and_explicit_zero_readout_match(self):
         path_settings = dict(
             trials=8, qubits=4, q_z=0.002, q_x=0.038, attempts=4,
             intercept_probability=0.2, eve_z_probabilities=(0.1, 0.9),

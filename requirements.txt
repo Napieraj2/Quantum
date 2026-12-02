@@ -6,6 +6,6 @@ pandas
 scipy
 
 # Gate baseline notebook
-qiskit[visualization]
+qiskit
 qiskit-aer
 qiskit-ibm-runtime

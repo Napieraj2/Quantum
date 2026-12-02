@@ -160,11 +160,16 @@ def _normal_moments(checks, true_baseline, fraction, eve_p_z, fitted):
     pooled = alternative.mean()
     means, variances = [pooled], [pooled * (1 - pooled) / checks]
     for detector_fit in (fitted.reshape(2, 2).mean(1).repeat(2), fitted):
-        if np.any((detector_fit <= 0) | (detector_fit >= 1)):
+        variable = (detector_fit > 0) & (detector_fit < 1)
+        # An outcome outside the fitted support has an infinite score. Under
+        # the fitted null, deterministic states instead contribute zero.
+        if not variable.any() or np.any(alternative[~variable] != detector_fit[~variable]):
             means.append(np.nan)
             variances.append(np.nan)
             continue
-        weights = (1 - 2 * detector_fit) / (detector_fit * (1 - detector_fit))
+        rates = detector_fit[variable]
+        weights = np.zeros_like(detector_fit)
+        weights[variable] = (1 - 2 * rates) / (rates * (1 - rates))
         state_means = weights * (alternative - detector_fit)
         per_bit_mean = state_means.mean()
         per_bit_variance = np.mean(
@@ -270,6 +275,16 @@ def _null_standardization(looks, fitted):
     return np.asarray(centers), np.asarray(scales)
 
 
+# Proposal §2 sets the look schedule. Stop at the first alarm or the cap.
+def _alarm_outcomes(scores, cutoffs, ties, tie_draws, looks):
+    alarms = (scores > cutoffs) | (
+        (scores == cutoffs) & (tie_draws < ties.reshape(1, 1, -1))
+    )
+    alarmed = alarms.any(1)
+    stopped = np.where(alarmed, np.asarray(looks)[alarms.argmax(1)], looks[-1])
+    return alarmed, stopped
+
+
 # Shared proposal §2 sweep. Both modes keep their own seeded streams and rules.
 def _run(config, cumulative):
     if cumulative:
@@ -331,10 +346,11 @@ def _run(config, cumulative):
                         approximation = _normal_alarm(
                             cutoffs, ties, means, deviations, budget
                         )
-                    alarms = (scores > cutoffs) | (
-                        (scores == cutoffs) & (tie_draws < ties.reshape(1, 1, -1))
+                    alarmed, stopped = _alarm_outcomes(
+                        scores, cutoffs, ties, tie_draws, looks,
                     )
-                    events = alarms.any(1).sum(0)
+                    events = alarmed.sum(0)
+                    retained_sums = stopped.sum(0)
                     lower, upper = _wilson(events, evaluation_trials)
                     base = {
                         "noise_profile": noise, "q_z": q_z, "q_x": q_x,
@@ -356,6 +372,13 @@ def _run(config, cumulative):
                             "alarm_count": events[index], "trials": evaluation_trials,
                             "any_alarm_rate" if cumulative else "alarm_rate": (
                                 events[index] / evaluation_trials
+                            ),
+                            "retained_checks_sum": retained_sums[index],
+                            "mean_retained_checks": (
+                                retained_sums[index] / evaluation_trials
+                            ),
+                            "expected_transmitted_signals": (
+                                2 * retained_sums[index] / evaluation_trials
                             ),
                             **({"normal_approximation": approximation[index]}
                                if not cumulative else {}),

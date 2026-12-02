@@ -5,8 +5,10 @@ import numpy as np
 from future_work.qft_channel_drift import (
     _compose_pauli_channels,
     _cumulative_residuals,
+    _sample_check_scores,
     _sample_noise_multipliers,
     compare_alarm_policies,
+    plot_alarm_curves,
     run_qft_channel_drift_demo,
 )
 
@@ -52,6 +54,22 @@ class QFTChannelDriftTests(unittest.TestCase):
             "Drift and interception",
         })
         self.assertEqual(curves["attempt"].unique().tolist(), [5, 10, 15, 20])
+
+    def test_check_sampler_rejects_nonfinite_rates(self):
+        with self.assertRaisesRegex(ValueError, "probabilities must be finite"):
+            _sample_check_scores(
+                np.random.default_rng(17), 2, [[np.nan, 0.038]], (0.002, 0.038),
+            )
+
+    def test_plot_displays_every_condition(self):
+        import matplotlib.pyplot as plt
+
+        sample = np.zeros((8, 5))
+        cases = {f"Condition {i}": sample for i in range(5)}
+        _, curves = compare_alarm_policies(sample, cases)
+        fig = plot_alarm_curves(curves)
+        self.addCleanup(plt.close, fig)
+        self.assertEqual([axis.get_title() for axis in fig.axes], list(cases))
 
 
 if __name__ == "__main__":

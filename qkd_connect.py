@@ -1,4 +1,4 @@
-"""Verify and save an IBM Quantum account from the adjacent apikey.json file."""
+"""Verify the account from apikey.json and replace the default Platform account."""
 
 import json
 from pathlib import Path
@@ -6,23 +6,31 @@ from pathlib import Path
 from qiskit_ibm_runtime import QiskitRuntimeService
 
 
+ACCOUNT_NAME = "default-ibm-quantum-platform"
+
+
 def main():
     credentials_path = Path(__file__).with_name("apikey.json")
     with credentials_path.open(encoding="utf-8") as credentials_file:
         credentials = json.load(credentials_file)
+    if not isinstance(credentials, dict):
+        raise ValueError(f"{credentials_path.name} must contain a JSON object")
 
     token = credentials.get("apikey")
     if not isinstance(token, str) or not token.strip():
         raise ValueError(f"{credentials_path.name} must contain a non-empty 'apikey' field")
+    crn = credentials.get("crn")
+    if crn is not None and not isinstance(crn, str):
+        raise ValueError(f"{credentials_path.name} must contain a string or null for 'crn'")
 
     account = dict(
         channel="ibm_quantum_platform",
         token=token.strip(),
-        instance=credentials.get("crn") or None,
+        instance=(crn or "").strip() or None,
     )
     QiskitRuntimeService(**account)
-    QiskitRuntimeService.save_account(**account, overwrite=True)
-    print("IBM Quantum account verified and saved.")
+    QiskitRuntimeService.save_account(**account, name=ACCOUNT_NAME, overwrite=True)
+    print(f"Verified and saved IBM Quantum account {ACCOUNT_NAME!r}.")
 
 
 if __name__ == "__main__":

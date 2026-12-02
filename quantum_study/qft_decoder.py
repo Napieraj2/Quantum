@@ -1,6 +1,8 @@
 """Small Qiskit benchmark for the known-word inverse-QFT decoder."""
 
+from collections.abc import Mapping
 from math import tau
+from numbers import Integral
 
 
 _CASE_NAMES = ("Control", "Inverse QFT")
@@ -52,17 +54,31 @@ def decoder_summary(width, cases, counts_by_circuit):
         for case in _CASE_NAMES
     }
     for (case, expected), counts in zip(cases, counts_by_circuit, strict=True):
+        if not isinstance(case, str) or case not in totals:
+            raise ValueError("each case must specify a decoder circuit type")
+        if isinstance(expected, bool) or not isinstance(expected, Integral):
+            raise ValueError("each case must specify an integer word")
+        if not 0 <= expected < 2**width:
+            raise ValueError(f"expected word must fit in {width} bits")
+        if not isinstance(counts, Mapping):
+            raise ValueError("each circuit result must map bitstrings to counts")
         total = totals[case]
-        shots = sum(counts.values())
-        if shots < 1:
-            raise ValueError("each circuit result must contain at least one shot")
-        total["shots"] += int(shots)
+        shots = 0
         for outcome, count in counts.items():
+            bits = outcome.replace(" ", "") if isinstance(outcome, str) else ""
+            if len(bits) != width or any(bit not in "01" for bit in bits):
+                raise ValueError(f"each outcome must be a {width}-bit binary string")
+            if isinstance(count, bool) or not isinstance(count, Integral) or count < 0:
+                raise ValueError("shot counts must be nonnegative integers")
             count = int(count)
-            wrong_bits = int(outcome.replace(" ", ""), 2) ^ expected
+            shots += count
+            wrong_bits = int(bits, 2) ^ int(expected)
             total["word_errors"] += count * (wrong_bits != 0)
             for bit in range(width):
                 total["bit_errors"][bit] += count * ((wrong_bits >> bit) & 1)
+        if shots < 1:
+            raise ValueError("each circuit result must contain at least one shot")
+        total["shots"] += shots
 
     rows = []
     for case, total in totals.items():

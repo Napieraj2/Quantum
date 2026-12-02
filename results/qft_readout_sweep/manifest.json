@@ -17,24 +17,24 @@
   "new_hardware_jobs": 0,
   "baseline": {
     "file": "results/gate_baseline_hardware.json",
-    "sha256": "4b746a9bd451141b460ed5e2e5c3f767e06d7d9bb2cb486445b83fb45cb01c5b",
+    "sha256": "4accd3bde9bc3c508a9bc23535b15c10caf57b7809f998a10590a1c771cb1dd5",
     "backend": "ibm_fez",
-    "job_id": "dc7gk62nj2vs73dofb40",
-    "saved_at": "2026-12-01T17:56:52.638394Z",
+    "job_id": "dc7ki54qtr3c73bcns10",
+    "saved_at": "2026-12-01T22:26:22.982430Z",
     "physical_qubit": 0,
     "assignment_counts": {
       "0": [
-        100,
+        91,
         8192
       ],
       "1": [
-        192,
+        187,
         8192
       ]
     },
     "assignment_probabilities_p01_p10": [
-      0.01220703125,
-      0.0234375
+      0.0111083984375,
+      0.0228271484375
     ]
   },
   "versions": {
@@ -44,14 +44,12 @@
     "pandas": "2.2.3"
   },
   "source_sha256": {
-    "qft_exchange.py": "c85de27fb1ba59e821fbb8df78b98804e47f16fe86bc63bb0ab65f747423ef8d",
-    "qft_study.py": "3c87b2cc34f474544eda9e4163dc30b54c268d3cf45f3900cef73286ea093766",
-    "qft_sweep_grid.py": "9ca2c295bbac5334383f0571d794dadcc0a6052fc68136f91aa2aaa51ab89a29",
-    "qft_sweep.py": "6e18372a50fe3293e292ca8ba5893e4269d1a91d7ef0f4646b14aedbde2756b8",
-    "qft_sweep_scoring.py": "34bfaa80300280b6451606e02c1bd0a00094b4d2df19ad73aa3d696ebfb3b056"
-  },
-  "source_sha256_at_execution": {
-    "qft_sweep_scoring.py": "ead33546890461f1737770acd32961ffdf166b6d9c4d2b1a061e7d480242adde"
+    "alarm_statistics.py": "963e799b052a48814fbaa2d5eac1da2022efd295688f07790b22a36aea16aee2",
+    "qft_exchange.py": "da48197e24a2a9062ef8fc685e7985036dc932990d805e0ede1b2dc2b5db51e1",
+    "qft_study.py": "cfa012846869f0f135ed1c1034354e335406974cc80f433461f248ed1e7165af",
+    "qft_sweep_grid.py": "5d5f03a60e3d1d0decc5bb4ef462f5fb6e655f3d67532989b5e6790d3ffb90c0",
+    "qft_sweep.py": "66f8e1b0f35f4649bf8fd8fedbd0399c2d7d0ac5d2d10ec1fc6bf314c1c18773",
+    "qft_sweep_scoring.py": "521eacfedbc98d353047b145555107c2857a1ec64a3d00f05865f169f1179884"
   },
   "calibration_groups": 31,
   "physical_settings": 1251,
@@ -65,7 +63,7 @@
   "confirmation_attack_trials_per_cell": 10240,
   "cohorts": {
     "screen": "1,024 trials for every setting",
-    "combined": "Screen plus 9,216 additional trials for four prespecified settings"
+    "combined": "Screen plus 9,216 additional trials for 4 prespecified settings"
   },
   "settings": [
     {

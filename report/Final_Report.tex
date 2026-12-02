@@ -112,23 +112,23 @@ Separate decoder benchmarks use every two- and four-bit word. For each word, a c
 \subsection*{Paired sweep and reproduction}
 The sweep tests 1,251 physical settings. Extensions to the main grid vary coalition size, basis preferences, block width, and attempt cap. Each setting starts with 1,024 attacked sessions equally divided among the 16 possible secrets. Four selected settings add 9,216 sessions each with an independent seed, bringing the combined total for each selected setting to 10,240. The main and confirmation seeds are 20261122 and 20261123. The main comparison pools the initial 1,024 sessions per setting. The analysis counts shared held-out noise sessions once per calibration group.
 
-To reproduce the QFT sweep, run \texttt{python -m quantum\_study.qft\_sweep} with \texttt{--pilot} and \texttt{--work-dir}, then run the sweep with the same work directory and a separate \texttt{--output} directory. The \href{https://github.com/Napieraj2/Quantum/tree/47e09dc01c25f6bb5880f2c64ea05f944b59eea5}{source snapshot} includes the notebooks, saved settings, validation scripts, and Fez export.
+To reproduce the QFT sweep, run \texttt{python -m quantum\_study.qft\_sweep} with \texttt{--pilot} and \texttt{--work-dir}, then run the sweep with the same work directory and a separate \texttt{--output} directory. The full rerun reproduced the three result tables using the same saved Fez assignment counts. \href{https://github.com/Napieraj2/Quantum/tree/3029e67eff667221a56d6479eba96d2e5bd025e4}{Sweep source snapshot.}
 
 \newpage
 \section{Results}
 \subsection*{QFT detector comparison}
 Prepared-state weighting produced the largest count of correct recoveries before Bob's first alarm under both separately calibrated readout models. Table~\ref{tab:qft-detectors} pools 1,080 settings with alarm decisions at attempts 25, 50, and 100 and rejection on the first alarm. Correct recoveries before alarm accounted for fewer than 0.014\% of attacked sessions for every detector and readout model.
 
-Figure~\ref{fig:qft} breaks down the recovery counts by interception probability.
+The upper panels of Figure~\ref{fig:qft} show where those recoveries occurred. Every detector and readout model recorded zero recoveries at 0.5\% interception and one at 1\%. The remaining recoveries occurred at 2.5\%. Even for the prepared-state detector, only 15 of the 1,080 settings under ideal readout and 16 under Fez-informed readout yielded any correct recovery before alarm.
 
 \begin{figure}[H]
   \centering
   \includegraphics[width=\linewidth]{proposal_recovery_readout.png}
-  \caption{QFT recovery before alarm by interception probability. The upper panels show pooled rates and 95\% Wilson intervals. The lower panels show the Fez-minus-ideal recovery difference on matched sessions and the median and range of held-out false-alarm rates.}
+  \caption{QFT recovery before alarm by interception probability. Each point in the upper panels summarizes 368,640 attacked sessions, with a 95\% Wilson interval and the observed recovery count. The lower-left panel gives the Fez-only minus ideal-only recovery share on matched sessions. The lower-right panel shows the median and range of held-out false-alarm rates across distinct calibration groups.}
   \label{fig:qft}
 \end{figure}
 
-Each detector and readout model recorded zero recoveries at 0.5\% interception and one at 1\%, out of 368,640 attacked sessions per probability. All other recoveries occurred at 2.5\%. Across calibration groups, held-out false-alarm rates ranged from 4.00\% to 6.59\%.
+At 2.5\% interception, the lower-left panel shows 40 ideal-only and 14 Fez-only recoveries for prepared-state weighting. Joint-check surprisal shows the reverse pattern, with 6 ideal-only and 36 Fez-only recoveries. Because each pair shares the coalition's declaration, these differences show how the readout model and its alarm calibration changed which declarations preceded Bob's first alarm. The lower-right panel shows that individual calibration groups ranged from 4.00\% to 6.59\% held-out false alarms. Table~\ref{tab:qft-detectors} pools those groups by detector and readout model.
 
 \begin{table}[H]
   \centering
@@ -189,9 +189,8 @@ The reset comparison holds the decision times fixed at attempts 50, 100, and 200
 
 With Fez-informed readout, immediately rejecting the key on an alarm consumed an average of 1,045 qubit transmissions and 261 checks in attacked sessions. Resetting early alarms kept the exchange running through the full cap, which consumed 3,200 qubit transmissions and 800 checks per attacked session. Each qubit sent on either leg counts as one transmission.
 
-\newpage
 \subsection*{BB84 control under asymmetric noise}
-Figure~\ref{fig:bb84} uses 100 sifted checks, 2.5\% interception, and the asymmetric basis error rates \((q_Z,q_X)=(0.002,0.038)\) from \cite{erven}. At the final decision with \(r=0.1\), the \(U_2\) statistic triggered an alarm in 35.22\% of attacked trials versus 11.80\% for pooled QBER. At \(r=0.9\), \(U_2\) triggered an alarm in 10.02\% versus 10.50\% for pooled QBER. The scheduled decisions show the same ordering reversal. At \(r=0.1\), \(U_2\) and pooled QBER recorded alarm rates of 31.30\% and 9.30\%. At \(r=0.9\), the rates were 7.57\% and 10.20\%.
+Figure~\ref{fig:bb84} uses 100 sifted checks, 2.5\% interception, and the asymmetric basis error rates \((q_Z,q_X)=(0.002,0.038)\) from \cite{erven}. In the left panel, \(U_2\) triggered an alarm in 35.22\% of attacked trials at \(r=0.1\), compared with 11.80\% for pooled QBER. At \(r=0.9\), the rates were 10.02\% and 10.50\%, respectively. The right panel shows the same ordering reversal with scheduled decisions. At \(r=0.1\), \(U_2\) and pooled QBER recorded alarm rates of 31.30\% and 9.30\%. At \(r=0.9\), the rates were 7.57\% and 10.20\%. The \(U_4\) curve follows the same downward pattern in both panels.
 
 The attack-error probabilities in~\eqref{eq:bb84-attack-errors} explain which basis shows more disturbance as \(r\) changes. When Eve mainly measures \(X\), interception adds more errors to the lower-noise \(Z\) basis, where \(U_2\) gives errors more weight. When Eve mainly measures \(Z\), interception adds more errors to the higher-noise \(X\) basis.
 
@@ -202,11 +201,10 @@ The attack-error probabilities in~\eqref{eq:bb84-attack-errors} explain which ba
   \label{fig:bb84}
 \end{figure}
 
-The final-decision panel recorded held-out false-alarm rates of 4.50\% for pooled QBER and 5.70\% for \(U_2\). The scheduled panel recorded 4.50\% and 4.27\%, respectively. The detectors therefore share a nominal false-alarm target, with different observed false-alarm rates.
+The dashed line marks the 5\% calibration target. The rates below the panels come from held-out trials with no interception. At the final decision, pooled QBER and \(U_2\) recorded 4.50\% and 5.70\% false alarms. Under scheduled decisions they recorded 4.50\% and 4.27\%. The comparison therefore pairs each observed detection rate with the false-alarm rate for its own detector and schedule.
 
 An exact enumeration with 25 retained checks in each prepared state and known background rates gave 11.87\% detection power for pooled QBER and 16.69\% for both \(U_2\) and \(U_4\) at \(f=0.025\) and \(r=0.5\). The nonrandomized cutoffs gave false-alarm probabilities of 4.93\% for pooled QBER and 3.14\% for the weighted scores. In a separate noise-free transmit-and-sift control, 400,000 transmitted rounds per interception fraction produced sifted error rates within 2.14 binomial standard errors of the \(f/4\) prediction from~\eqref{eq:bb84-attack-errors}.
 
-\newpage
 \subsection*{Hardware benchmark on IBM Fez}
 On physical qubit 0 of \texttt{ibm\_fez}, the measurement disagreed with a prepared \(0\) in 91 of 8,192 shots (1.11\%) and with a prepared \(1\) in 187 of 8,192 shots (2.28\%). The Fez-informed simulation uses those two fractions as assignment error probabilities for Bob's decoded bits.
 

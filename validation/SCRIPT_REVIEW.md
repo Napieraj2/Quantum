@@ -28,13 +28,13 @@ The current paired sweep and the QFT notebook compare all three QFT scores. The 
 
 | Tracked artifact | Verified contents | Proposal role |
 | --- | --- | --- |
-| [Paired QFT sweep](../results/qft_readout_sweep/) | Manifest, proposal comparison figure, 99,030 summary rows, 49,515 paired rows, and 120,480 rows by secret. | Supplies the detector figure and the timing and reset tables. The full counts cover wider blocks and sensitivity settings. |
+| [Paired QFT sweep](../results/qft_readout_sweep/) | Manifest, proposal comparison figure, 99,030 summary rows, 49,515 paired rows, and 120,480 rows by secret. The full rerun used commit `3029e67` and the saved Fez export. The manifest records `new_hardware_jobs = 0`. | Supplies the detector figure and the timing and reset tables. The full counts cover wider blocks and sensitivity settings. |
 | [Proposal setting bundle](../results/proposal_setting_results.zip) | 30,800 QFT rows using pooled errors and joint-check surprisal; 16,200 BB84 rows using QBER, U2, and U4; a six-row 400,000-round BB84 control; manifest and self-contained QFT runner. | Primary proposal grid: recovery, false alarms, detector power, calibration sizes, schedules, and transmission/check costs. |
 | [QFT alarm-policy sweep](../results/qft_alarm_policy_sweep.csv) | 2,400 rows. The preserved pooled/joint scores cross block size, noise, coalition size, interception rate, fixed/random schedules, and reject/reset responses. | Follow-up evidence for alarm timing, recovery, resets, acceptance, and exposed accepted keys. |
 | [QFT timing diagnostic](../results/qft_alarm_recovery_timing.png) | Within-session timing for one setting in the earlier alarm-policy study. | Shows how many recoveries occur before Bob's first decision. |
 | [QFT block-size plot](../results/qft_block_sizes/comparison.png) and [counts](../results/qft_block_sizes/comparison.csv) | Fifteen rows comparing three detectors across five block sizes under a fixed four-Eve attack setting. | Extends the proposal's two layouts. The 16-qubit case also increases the number of checks from four to twelve. |
 | [BB84 Eve-basis figure](../results/bb84_eve_basis.png) | One conditioned slice of the proposal grid with three Eve basis biases and two decision schedules. | Shows the observed change in detector ordering under the Erven reference noise. |
-| [Fez assignment counts](../results/gate_baseline_hardware.json), [Aer assignment counts](../results/gate_baseline_aer.json), and [Fez](../results/qft_decoder_hardware.json) and [Aer decoder counts](../results/qft_decoder_aer.json) | Single-qubit assignment errors and separate two- and four-qubit decoder measurements. | Assignment counts inform Bob's simulated readout. Decoder counts benchmark the circuit. |
+| [Fez assignment counts](../results/gate_baseline_hardware.json), [Aer assignment counts](../results/gate_baseline_aer.json), and [Fez](../results/qft_decoder_hardware.json) and [Aer decoder counts](../results/qft_decoder_aer.json) | Single-qubit assignment errors and separate two- and four-qubit decoder measurements. | Assignment counts parameterize Bob's simulated readout. Decoder counts separately benchmark the circuit. |
 | [Independent BB84 validation outputs](results/) | Eight preparation/measurement probability rows, six 400,000-round intercept-control rows, four state-conditioned XOR rows, and one validation plot. | Independent circuit, sifting, `f/4`, and conditional-noise controls. |
 | [Ian's BB84 power CSV](results/bb84_single_look_power.csv) and [figure](results/bb84_single_look_power.png) | 42 rows and one plot: two Eve basis biases × seven interception fractions × pooled/U2/U4. | Independent exact, Monte Carlo, and normal single-look power comparison. |
 
@@ -42,11 +42,11 @@ The root [project guide](../README.md) presents the detector, timing, and reset 
 
 ## Proposal sweep runner
 
-The bundled scripts reproduce the saved proposal sweep using its original inputs and seed order. [Proposal results bundle](../results/proposal_setting_results.zip)
+The proposal bundle preserves its original tables, manifest, and self-contained QFT group runner. The QFT run produces 20 group CSVs for consolidation. The manifest records the BB84 settings and reproduction recipe, and the active plotting script reads the preserved `bb84_settings.csv`. [Proposal results bundle](../results/proposal_setting_results.zip)
 
 | Script in `qft_runner/` | Dependencies and callers | Review result |
 | --- | --- | --- |
-| `run.py` | NumPy, pandas, the bundled exchange, and the bundled alarm rules. | Defines the original proposal grid and retained-check budgets. Both smoke groups reproduced their previous CSVs. |
+| `run.py` | NumPy, pandas, the bundled exchange, and the bundled alarm rules. | Defines the original proposal grid and retained-check budgets. Both smoke groups reproduced their previous CSVs. A full run emits 20 group files for later consolidation into `qft_settings.csv` and the preserved bundle. |
 | `qft_proposal_alarm.py` | NumPy and the bundled recovery threshold. | Preserves the rules for when Bob alarms and when Eve guesses the key. |
 | `qft_proposal_exchange.py` | NumPy, SciPy, and the bundled basis implementation. Derived from the active exchange and exact phase marginal. | Retains per-check pooled and pattern scores so the 20, 50, and 100 check budgets can fall within an attempt. |
 | `qft_proposal_basis.py` | NumPy. Supplies Eve measurement draws to the bundled exchange. | Retains the proposal's basis-redraw process and its independent-draw special case. |

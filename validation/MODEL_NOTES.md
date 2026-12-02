@@ -10,7 +10,7 @@
 | 2 | BB84 power and false alarms | **Complete for the detector comparison.** The saved grid covers QBER, U2, and U4 on shared trials, both alarm schedules, true rates, repeated fits, and the normal approximation for a single final decision. The 400,000-round control verifies `f/4`. Ian Chuang's exact calculation checks the fixed-count, known-rate case. [Proposal sweep](../README.md#proposal-setting-results) · [BB84 notebook](../BB84.ipynb) · [Exact BB84 power](#exact-bb84-power-check) |
 | 3 | QFT recovery | **Known-rate prepared-state comparison complete.** The paired sweep compares all three detectors across the proposal grid with ideal and Fez-informed readout. It fits alarm cutoffs on independent noise-only trials. Validation checks recovery and alarm order given the posterior. [Paired sweep](../README.md#paired-qft-readout-sweep) · [QFT notebook](../QFT_Repeated_Secret.ipynb) · [Validation](test_qft_study.py) |
 | 4 | Noise, schedules, and hardware | **Simulation and hardware benchmark complete.** The saved grid covers all ten noise profiles, both redraw probabilities, and the retained-check schedules. The follow-up compares fixed and random decisions and resets. The `ibm_fez` job supplies single-qubit assignment counts and two- and four-qubit inverse-QFT decoder measurements. [Earlier QFT sweeps](../README.md#earlier-qft-studies) · [Hardware baseline](../results/gate_baseline_hardware.json) · [Hardware decoder](../results/qft_decoder_hardware.json) |
-| 5 | Figures, costs, and report | **Partial.** The root README and notebooks contain figures and tables. The paired QFT sweep reports mean transmissions and checks by alarm policy. The BB84 detector CSV reports check budgets. A BB84 stopping-cost calculation and the final report are open. [Results inventory](SCRIPT_REVIEW.md) |
+| 5 | Figures, costs, and report | **Partial.** The report, root README, and notebooks contain figures and tables. The paired QFT sweep reports mean transmissions and checks by alarm policy. The BB84 detector CSV reports check budgets. A BB84 stopping-cost calculation remains open. [Report](../report/Final_Report.pdf) · [Results inventory](SCRIPT_REVIEW.md) |
 | 6 | Presentation and rehearsal | **Outside the checked-in work.** Completion of the presentation and rehearsal is unverified. |
 
 Proposal §2 also calls for sharp Bernoulli bounds on calibration uncertainty. That calculation is open. The repeated BB84 fits measure variation, and the Wilson intervals describe sampling uncertainty in the reported alarm rates. [Mannalath, Zapatero, and Curty](https://arxiv.org/abs/2410.04095)
@@ -100,9 +100,9 @@ The earlier two-qubit block-size check also ran with seed `20261123`. Pooled, jo
 
 ## Hardware-informed measurement option
 
-The gate baseline exports wrong outcomes and shot counts for the prepared `|0⟩` and `|1⟩` same-state controls measured in Z. The QFT switch uses their fractions as effective assignment probabilities `P(1|0)` and `P(0|1)`. The measurements include state preparation. The model applies rates from one physical qubit independently to each decoded bit at Bob. His check scores and final key agreement both use the reported bits. Alarm fitting and held-out false-alarm trials use the same assignment model. The existing per-leg Pauli rates still describe the link.
+The gate baseline exports wrong outcomes and shot counts for the prepared `|0⟩` and `|1⟩` same-state controls measured in Z. The saved Fez run measured `P(1|0) = 91/8192` and `P(0|1) = 187/8192`. The measurements include state preparation. The model applies these rates from physical qubit 0 independently to each decoded bit at Bob. His check scores and final key agreement both use the reported bits. Alarm fitting and held-out false-alarm trials use the same assignment model. The existing per-leg Pauli rates still describe the link.
 
-The X–X and H–H round-trip bars benchmark single-qubit circuits. A separate decoder test prepares each possible 2- and 4-qubit Fourier word with single-qubit gates and runs the inverse QFT. Its controls prepare and read the corresponding computational words. The exported counts show how gate execution and readout together affect whole words and individual bits. Local Aer uses synthetic X/H and readout noise. Hardware runs use the compiled circuits on the selected physical layout. [Gate baseline](../Gate_Baseline.ipynb) · [QFT settings](../QFT_Repeated_Secret.ipynb)
+The X–X and H–H round-trip bars benchmark single-qubit circuits. A separate decoder test prepares each possible 2- and 4-qubit Fourier word with single-qubit gates and runs the inverse QFT. Its controls prepare and read the corresponding computational words. The exported counts show how gate execution and readout together affect whole words and individual bits. The assignment counts parameterize the Fez-informed simulation. The decoder rates characterize the tested circuits. Local Aer uses synthetic X/H and readout noise. Hardware runs use the compiled circuits on the selected initial layout. [Gate baseline](../Gate_Baseline.ipynb) · [QFT settings](../QFT_Repeated_Secret.ipynb)
 
 ## QFT block-size comparison
 
@@ -120,10 +120,10 @@ interception each, Eve's Z probability of 0.1, fresh basis draws, and link rates
 `(q_z, q_x) = (0.038, 0.002)`. Bob checks at attempts 25, 50, and 100 and rejects
 on alarm. The prepared-state detector's observed accepted counts range from
 74 to 119 per secret with ideal readout and from 40 to 85 with Fez-informed
-readout. A Pearson test across the 16 secrets suggests acceptance varies with
-the secret in this setting (ideal readout `p ≈ 0.0011`, Fez-informed
-`p ≈ 8.9 × 10⁻⁷`). This is an exploratory result at a fixed link setting and
-calibration size of 10,000. [Counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
+readout. A Pearson test of accepted and unaccepted counts across the 16 secrets
+suggests acceptance varies with the secret in this setting (ideal readout
+`p ≈ 0.0011`, Fez-informed `p ≈ 2.3 × 10⁻⁶`). This is an exploratory result
+at a fixed link setting and calibration size of 10,000. [Counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
 
 ## First bounds on Eve's information
 

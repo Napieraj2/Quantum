@@ -39,7 +39,9 @@ Both readout models share the link noise, interception records, and Eve's declar
 
 ![Proposal recovery counts and held-out false alarms for pooled, joint, and prepared-state checks under both readout models.](results/qft_readout_sweep/proposal_recovery_readout.png)
 
-In the 100-attempt proposal grid, the prepared-state score recorded more recoveries before alarm than pooled errors under both readout models. Fez-informed readout changed the observed counts from **68 to 86** for pooled errors, **59 to 91** for joint-check surprisal, and **144 to 113** for prepared-state checks, out of **1,105,920** attacked sessions per detector and mode. The held-out pooled false-alarm rates were **4.97%** and **5.12%**. The default two-Eve mixed-basis confirmation recorded **0/10,240** recoveries before alarm in each mode for all three detectors.
+In the 100-attempt proposal grid, the prepared-state score recorded more recoveries before alarm than pooled errors under both readout models. Fez-informed readout changed the observed counts from **68 to 89** for pooled errors, **59 to 89** for joint-check surprisal, and **144 to 118** for prepared-state checks, out of **1,105,920** attacked sessions per detector and mode. The held-out pooled false-alarm rates were **4.97%** and **5.14%**. The default two-Eve mixed-basis confirmation recorded **0/10,240** recoveries before alarm in each mode for all three detectors.
+
+The upper panels show that almost all recoveries occurred at 2.5% interception. At that rate, the lower-left panel shows 40 prepared-state recoveries counted under ideal readout alone and 14 under Fez-informed readout alone. The paired trials share Eve's declarations, so the paired differences show where Bob's alarm decision changed relative to Eve's declaration. The lower-right panel shows the spread of false-alarm rates across calibration groups.
 
 ### Later checks give Eve more time
 
@@ -47,7 +49,7 @@ This stress comparison fixes two-qubit blocks, Erven link noise, pooled check er
 
 | Bob checks at attempts | Ideal readout | Fez-informed readout |
 | --- | ---: | ---: |
-| 20, 100, 180, 200 | 1,656 / 10,240 | 1,884 / 10,240 |
+| 20, 100, 180, 200 | 1,656 / 10,240 | 1,906 / 10,240 |
 | 199, 200 | 10,198 / 10,240 | 10,198 / 10,240 |
 
 The late schedule leaves Eve more retransmissions before Bob can act. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
@@ -62,8 +64,8 @@ The same stress setting uses decisions at attempts **50, 100, and 200**. The res
 | --- | --- | ---: | ---: | ---: | ---: |
 | Ideal | Reject on alarm | 217 | 10,240 | 466 | 462 |
 | Ideal | Reset on early alarm | 50 | 10,240 | 6,963 | 6,935 |
-| Fez-informed | Reject on alarm | 200 | 10,240 | 660 | 655 |
-| Fez-informed | Reset on early alarm | 56 | 10,240 | 6,527 | 6,500 |
+| Fez-informed | Reject on alarm | 199 | 10,240 | 639 | 634 |
+| Fez-informed | Reset on early alarm | 55 | 10,240 | 6,573 | 6,546 |
 
 Resetting lowers final rejection of noise-only sessions and raises exposed acceptance in both readout modes. The number of noise-only sessions with any alarm stays the same. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
 
@@ -78,14 +80,15 @@ The `screen` rows contain 1,024 attacked sessions per setting. The `combined` ro
 python validation/plot_qft_sweep.py
 ```
 
-To reproduce the published run with its recorded source hashes, start from the linked commit. Run the timing pilot first and use the same source version and work directory when resuming the sweep. [Published sweep source](https://github.com/Napieraj2/Quantum/tree/15390068359d771058fe8e531694479410c6848b)
+The active paired QFT tables were rerun from the linked commit with the saved Fez export. The manifest records its hash, job ID, package versions, source hashes, and `new_hardware_jobs = 0`. Run the timing pilot first and use the same source version and work directory when resuming the sweep. [Verified sweep source](https://github.com/Napieraj2/Quantum/tree/3029e67eff667221a56d6479eba96d2e5bd025e4)
 
 ```sh
 python -m quantum_study.qft_sweep --pilot --work-dir ../qft-readout-work
-python -m quantum_study.qft_sweep --work-dir ../qft-readout-work
+python -m quantum_study.qft_sweep --work-dir ../qft-readout-work --output ../qft-readout-results
+python validation/plot_qft_sweep.py --input-dir ../qft-readout-results --output-dir ../qft-readout-results
 ```
 
-Pass `--gate-baseline` or `--target-false-alarm` to both commands to change the saved assignment data or alarm target. The manifest records those choices. For a run covering the proposal grid, pass its result folder to `python validation/plot_qft_sweep.py --input-dir` and use `--output-dir` to save its figure separately.
+Pass `--gate-baseline` or `--target-false-alarm` to the pilot and full sweep commands to change the saved assignment data or alarm target. The manifest records those choices.
 
 To change the physical sweep, edit the `SWEEP_PROFILES` entry named `comparison`. The runner tests every combination in its tuple fields. Each Eve coalition lists one Z-basis probability per Eve. The false-alarm target and saved hardware baseline apply to the whole profile and can be changed there too. Custom sweeps use blocks of 1, 2, or 4 qubits and Bob's decisions at 25%, 50%, and 100% of the attempt cap. [Sweep profile](quantum_study/qft_sweep_grid.py)
 
@@ -110,14 +113,14 @@ Regenerate the figure with `python validation/plot_bb84_bias.py`.
 
 ## Hardware benchmark
 
-The saved `ibm_fez` run measured Z-basis assignment errors on physical qubit 0 and benchmarked decoding of known words. The Fez-informed simulation uses the two single-qubit assignment rates. The decoder measurements include state preparation, compiled operations, and readout. [Assignment counts](results/gate_baseline_hardware.json) · [Decoder counts](results/qft_decoder_hardware.json)
+The saved `ibm_fez` run measured Z-basis assignment errors on physical qubit 0 and benchmarked decoding of known words. The two single-qubit assignment rates parameterize the Fez-informed simulation. The decoder error rates include state preparation, compiled operations, and readout. [Assignment counts](results/gate_baseline_hardware.json) · [Decoder counts](results/qft_decoder_hardware.json)
 
 | Measurement | Computational control errors | Inverse QFT errors |
 | --- | ---: | ---: |
-| Prepared 0, measured in Z | 100 / 8,192 (1.22%) | — |
-| Prepared 1, measured in Z | 192 / 8,192 (2.34%) | — |
-| 2-qubit known word | 930 / 16,384 (5.68%) | 2,392 / 16,384 (14.60%) |
-| 4-qubit known word | 5,681 / 65,536 (8.67%) | 36,251 / 65,536 (55.31%) |
+| Prepared 0, measured in Z | 91 / 8,192 (1.11%) | — |
+| Prepared 1, measured in Z | 187 / 8,192 (2.28%) | — |
+| 2-qubit known word | 604 / 16,384 (3.69%) | 2,024 / 16,384 (12.35%) |
+| 4-qubit known word | 4,381 / 65,536 (6.68%) | 33,662 / 65,536 (51.36%) |
 
 <details>
 <summary>Reproduce the hardware benchmark or use the saved assignment rates</summary>
@@ -131,6 +134,8 @@ Set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook to apply the 
 ## Earlier QFT studies
 
 The earlier fixed-versus-random alarm sweep covers two proposal widths and ten noise profiles. Its timing diagnostic shows that **159 of 182** recoveries before alarm in one setting occurred before Bob's first chance to alarm. The original proposal bundle includes the earlier two-detector results, its cost convention, and a self-contained QFT runner. [Alarm-sweep counts](results/qft_alarm_policy_sweep.csv) · [Timing diagnostic](results/qft_alarm_recovery_timing.png) · [Proposal bundle](results/proposal_setting_results.zip)
+
+The proposal bundle preserves its original tables, a QFT group runner, and the BB84 run settings. Reproduction begins with the QFT runner's 20 group CSVs and their consolidation. The manifest records the BB84 reproduction recipe, and the active BB84 plot reads the preserved table. The active notebooks display focused results and leave these historical artifacts unchanged.
 
 The supplemental width comparison varies layout and the number of checks. The separate by-secret analysis examines whether acceptance depends on the repeated value in one confirmation setting. [Block sizes](validation/MODEL_NOTES.md#qft-block-size-comparison) · [Acceptance by secret](validation/MODEL_NOTES.md#qft-acceptance-by-secret)
 

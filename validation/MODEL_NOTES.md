@@ -103,7 +103,13 @@ The earlier alarm-policy sweep uses `noise_crossing_rate` and `attack_crossing_r
 
 Ian Chuang's independent check uses 25 retained bits per prepared state and known background error rates $q_Z=0.002$ and $q_X=0.038$. For interception probability $f$ and Eve Z-basis probability $r$, the attack alone gives error probabilities $a_Z=f(1-r)/2$ and $a_X=fr/2$. Independent background flips give $p_b=q_b+(1-2q_b)a_b$. The check enumerates binomial error counts and sets each detector's nonrandomized cutoff to keep its noise-only alarm probability at or below 5%. The proposal's U2 and U4 scores coincide here because the two states in each basis share the same known rate and weight $w_b=(1-2q_b)/(q_b(1-q_b))$. [Power calculation](independent_bb84_validation.py)
 
-For $f=0.025$ and $r=0.5$, pooled QBER detects 11.87% and U2/U4 detect 16.69%. Their actual false-alarm rates are 4.93% and 3.14%, respectively, so this comparison uses unequal false-alarm rates. With $r=0.9$ at the same interception probability, the power ordering reverses. [Exact and Monte Carlo estimates](results/bb84_single_look_power.csv) · [Figure](results/bb84_single_look_power.png)
+The strict rules alarm on scores above the cutoff $c$. At $f=0.025$ and $r=0.5$, pooled QBER detects 11.87% at 4.93% false alarms and U2/U4 detect 16.69% at a stricter 3.14%. Matching both rules to 5.00% adds alarms on exact cutoff ties with probability $(0.05-P_0(T>c))/P_0(T=c)$. At the matched size, power is 11.97% pooled and 22.29% weighted for $r=0.5$. At $r=0.9$, power is 11.64% pooled and 9.96% weighted. [Archived strict comparison](results/bb84_single_look_power.csv)
+
+Run the matched calculation from the repository root. The command writes `bb84_single_look_matched_power.csv` to the specified directory.
+
+```bash
+python validation/independent_bb84_validation.py --match-false-alarm --output-dir /tmp/bb84-matched
+```
 
 ## Fixed channel-noise profiles
 
@@ -115,11 +121,34 @@ Bob uses his private phases and the disclosed check positions and values to comp
 
 The focused notebook compares the scores on shared trials. The paired sweep extends the comparison to the proposal's retained-check and basis-redraw grid, with cutoff rules fit for each calibration group, fit size, detector, decision schedule, and readout mode. The sweep gives Bob the simulated link rates. The separate calibration study also uses independently estimated rates to compute his scores. [Paired sweep](../README.md#paired-qft-readout-sweep) · [QFT notebook](../QFT_Repeated_Secret.ipynb) · [Calibration results](results/qft_finite_calibration.csv)
 
+### QFT sweep uncertainty
+
+The archive gives the outcome overlap between readout modes within each detector. To cover contrasts between detectors, the audit bounds all 42 recovery proportions simultaneously, then subtracts the appropriate upper and lower endpoints. It uses one-sided non-identically distributed Bernoulli bounds with tail probability $0.05/84$. This covers contrasts despite shared attack paths across rules. It assumes independent sessions within each comparison and fixes the equally weighted grid, fitted cutoffs, and readout model. [Bernoulli bounds, Appendix IV](https://arxiv.org/abs/2410.04095) · [Audit](qft_sweep_uncertainty.py)
+
+For the headline schedule, prepared-state minus pooled recovery is 68.7 [8.3, 129.1] per million under ideal readout and 26.2 [−34.4, 86.8] under Fez-informed readout. Prepared-state minus joint recovery is 76.9 [18.0, 135.6] and 26.2 [−34.4, 86.8], respectively. Both joint-minus-pooled intervals include zero. The 1,000-session fit yields the same qualitative result. Both fits use the same attack and held-out noise paths. Confirmatory ranking requires a prespecified grid and independent fits at comparable false-alarm rates.
+
+With the 10,000-session fit, aggregate false-alarm intervals include 5% in all 42 cells. Holm correction across 840 exact binomial group tests identifies four departures, including the headline pooled and joint rules on the four-qubit noiseless link with Fez-informed assignment. The experiment sets a nominal target. A practical tolerance would need a separate criterion. The audit below reports results conditional on each fit size in a separate family.
+
+```bash
+python -m validation.qft_sweep_uncertainty
+python -m validation.qft_sweep_uncertainty --fit-trials 1000
+```
+
+### Eve declaration sensitivity
+
+The threshold test uses two published confirmation settings. One uses 100 attempts with two Eves whose Z probabilities are 0.1 and 0.9. The other uses 200 attempts with 16 X-only Eves. Both use two-qubit blocks, 2.5% interception per Eve per qubit per leg, fresh bases, and link rates `(0.002, 0.038)`. Bob applies pooled check errors at 25%, 50%, and 100% of the cap and rejects at the first alarm. Each setting uses 10,240 attacked sessions and separately uses 4,096 sessions each for fitting and noise-only evaluation.
+
+The test reruns Eve's stopping and Bob's subsequent observations at 95%, 99%, and 99.9% confidence, holding the noise-only rules fixed within each setting and readout mode. The two-Eve case gives zero declarations at all three thresholds. In the 16-Eve case, ideal-readout recoveries before alarm fall from 9,032 to 7,800 to 5,885, while wrong declarations on full paths fall from 266 to 42 to 6. The 99% run reproduces the corresponding published counts. The posterior threshold concerns the modeled secret given Eve's records and assumed rates. A majority-vote comparison would need a rule that translates phase-dependent records into votes and specifies when Eve declares. [Threshold results](results/qft_confidence_sensitivity.csv)
+
+```bash
+python validation/qft_confidence_sensitivity.py
+```
+
 ## Hardware-informed measurement option
 
 The gate baseline exports wrong outcomes and shot counts for the prepared `|0⟩` and `|1⟩` same-state controls measured in Z. The saved Fez run measured `P(1|0) = 91/8192` and `P(0|1) = 187/8192`. The measurements include state preparation. The model applies these rates from physical qubit 0 independently to each decoded bit at Bob. His check scores and final key agreement both use the reported bits. Alarm fitting and held-out false-alarm trials use the same assignment model. The existing per-leg Pauli rates still describe the link.
 
-The notebook's X–X and H–H bars show single-qubit round trips. The report's hardware table combines the saved Z-assignment counts and the results of a separate decoder test. That test prepares every 2- and 4-qubit Fourier word with single-qubit gates and runs the inverse QFT. The decoder rates characterize the tested compiled circuits. The simulated readout uses the single-qubit assignment rates. Local Aer uses synthetic X/H and readout noise. [Gate baseline](../Gate_Baseline.ipynb) · [Hardware results](../README.md#hardware-benchmark) · [QFT settings](../QFT_Repeated_Secret.ipynb)
+The notebook's X–X and H–H bars show single-qubit round trips. The report's hardware table combines the saved Z-assignment counts and a separate decoder test. That test prepares every 2- and 4-qubit Fourier word with single-qubit gates and runs the inverse QFT. The shot-level Wilson intervals describe this job under a binomial approximation. Characterizing correlated errors and circuit or job variation would require further hardware measurements. The simulation uses only the single-qubit assignment rates. Local Aer uses synthetic X/H and readout noise. [Gate baseline](../Gate_Baseline.ipynb) · [Hardware results](../README.md#hardware-benchmark) · [QFT settings](../QFT_Repeated_Secret.ipynb)
 
 ## QFT block-size comparison
 
@@ -150,7 +179,7 @@ On a given qubit, the secret can affect Eve's likelihood only if the last forwar
 
 A paired X outcome carries at most $C=1-h_2(q_x)$ bits, where $h_2$ is binary entropy. The relative outcome is binary and its conditional error probability lies between $q_x$ and $1-q_x$ for the proposal noise rates. Let $N$ be the number of qubit positions per attempt: $N=8$ for block sizes 1–8 and $N=16$ for the 16-qubit block. Thus $I(K;T_t)\le\min(4,Nt\,p_{XX}C)$. Eve's early stop can only reduce the number of these outcomes. [Record likelihood](../quantum_study/qft_exchange.py)
 
-A lower bound follows from the first attempt alone. The rotation on the first qubit encodes the parity of the block word. When its least significant bit is payload, a paired X outcome gives one secret bit through a binary flip with probability $q_x$. If $r$ is the probability that this position is payload and $B$ is the number of blocks, the contributions from different payload blocks give $I(K;T_t)\ge Brp_{XX}C$ for $t\ge1$. Sizes 2, 4, and 8 have $r=1/2$. The 16-qubit block has $r=4/16=1/4$. With one-qubit blocks, four of the eight dedicated blocks carry payload, so $Br=4$. A separate lower bound from Fano's inequality uses Eve's best-guess error probability $P_e$ and gives $\max(0,4-h_2(P_e)-P_e\log_2 15)$ bits.
+A lower bound follows from the first attempt alone. The rotation on the first qubit encodes the parity of the block word. When its least significant bit is payload, a paired X outcome gives one secret bit through a binary flip with probability $q_x$. Independent informative pairs and distinct secret bits in eligible blocks give $I(K;T_t)\ge Brp_{XX}C$ for $t\ge1$, where $r$ is the probability that the position carries payload and $B$ is the number of blocks. Sizes 2, 4, and 8 have $r=1/2$. The 16-qubit block has $r=4/16=1/4$. With one-qubit blocks, four of the eight dedicated blocks carry payload, so $Br=4$. A separate lower bound from Fano's inequality uses Eve's best-guess error probability $P_e$ and gives $\max(0,4-h_2(P_e)-P_e\log_2 15)$ bits.
 
 The upper bound tightens by enumerating the check layouts, disclosed values, and qubit positions. In each case find the smallest and largest probabilities $a,b$ of equal X outcomes among the block words consistent with the disclosed checks. Maximize $h_2((1-u)a+ub)-(1-u)h_2(a)-uh_2(b)$ over $0\le u\le1$ to bound what the next pair can reveal under any prior. Averaging these capacities over the layouts, values, and positions replaces $C$ in the upper bound. At $q_x=0.038$ the averages are 0.34427 bits for two-qubit blocks and 0.39203 bits for four-qubit blocks.
 

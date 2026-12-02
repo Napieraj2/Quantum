@@ -48,7 +48,10 @@ def _stable_seed(seed, name, purpose):
     return np.random.SeedSequence([seed, *map(int, np.frombuffer(digest, dtype="<u4"))])
 
 
-def _paths(setting, name, purpose, trials, readout, *, attack=False, seed=MAIN_SEED):
+def _paths(
+    setting, name, purpose, trials, readout, *, attack=False, seed=MAIN_SEED,
+    recovery_confidence=RECOVERY_CONFIDENCE,
+):
     physical_seed, ideal_seed, hardware_seed = _stable_seed(seed, name, purpose).spawn(3)
     simulated = simulate_paired_paths(
         np.random.default_rng(physical_seed), endpoint_modes=dict(zip(MODES, ((0.0, 0.0), readout))),
@@ -60,11 +63,13 @@ def _paths(setting, name, purpose, trials, readout, *, attack=False, seed=MAIN_S
         intercept_probability=setting.intercept_probability if attack else 0.0,
         eve_z_probabilities=setting.eve_z_probabilities if attack else (),
         redraw_probability=setting.redraw_probability if attack else 1.0,
+        recovery_confidence=recovery_confidence,
     )
     # Eve's decision depends only on the shared transcript through each complete attempt.
     if attack:
         declaration, guess = scoring.recovery_declarations(
             simulated[MODES[0]]["posterior"], setting.attempts,
+            confidence=recovery_confidence,
         )
     for paths in simulated.values():
         if attack:

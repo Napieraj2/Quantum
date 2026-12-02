@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from quantum_study.qft_exchange import (
+    RECOVERY_CONFIDENCE,
     _intercept_leg_sticky,
     simulate_paired_paths,
     simulate_paths,
@@ -18,7 +19,9 @@ from quantum_study.qft_sweep import MODES, RESULT_TABLES, _compile_outputs, _fin
 from quantum_study.qft_sweep_grid import (
     PUBLISHED_RESULTS, SWEEP_PROFILES, build_settings, group_settings,
 )
-from quantum_study.qft_sweep_scoring import make_schedule_catalog, summarize_paired
+from quantum_study.qft_sweep_scoring import (
+    make_schedule_catalog, recovery_declarations, summarize_paired,
+)
 
 
 class QFTSweepExchangeTests(unittest.TestCase):
@@ -199,6 +202,34 @@ class QFTSweepExchangeTests(unittest.TestCase):
                 endpoint_rngs={"bad": np.random.default_rng(452)},
                 score_rates={"bad": (np.nan, 0.01)}, **settings,
             )
+
+    def test_recovery_confidence_override_preserves_default_and_changes_declarations(self):
+        settings = dict(
+            trials=16, qubits=2, q_z=0.002, q_x=0.038, attempts=3,
+            intercept_probability=0.2, eve_z_probabilities=(0.1, 0.9),
+        )
+        default = simulate_paths(np.random.default_rng(471), **settings)
+        explicit = simulate_paths(
+            np.random.default_rng(471), recovery_confidence=RECOVERY_CONFIDENCE, **settings,
+        )
+        for field in default:
+            np.testing.assert_array_equal(default[field], explicit[field])
+
+        maxima = np.array([[0.96, 0.995, 0.9995], [0.94, 0.98, 0.998]])
+        posterior = np.repeat(((1 - maxima) / 15)[..., None], 16, axis=-1)
+        posterior[0, :, 3] = maxima[0]
+        posterior[1, :, 4] = maxima[1]
+        for confidence, attempts, guesses in (
+            (0.95, [1, 2], [3, 4]),
+            (0.99, [2, 3], [3, 4]),
+            (0.999, [3, 4], [3, -1]),
+        ):
+            actual = recovery_declarations(posterior, 3, confidence)
+            np.testing.assert_array_equal(actual[0], attempts)
+            np.testing.assert_array_equal(actual[1], guesses)
+        for invalid in (0, 1, np.nan, [0.99]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                recovery_declarations(posterior, 3, invalid)
 
     def test_balanced_secret_input_is_exact_and_requires_full_cycles(self):
         settings = dict(qubits=2, q_z=0.0, q_x=0.0, attempts=1, balanced_secrets=True)

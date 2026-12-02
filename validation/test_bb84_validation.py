@@ -185,6 +185,22 @@ class BB84PowerTests(unittest.TestCase):
             self.assertLessEqual(abs(exact - row["power_monte_carlo"]), 5 * sampling_error + 1 / trials)
             self.assertLessEqual(row["null_alpha_exact"], ALPHA + 1e-10)
 
+    def test_matched_false_alarm_power_includes_cutoff_ties(self):
+        trials = 15_000
+        rows = calculate(trials=trials, seed=123, match_false_alarm=True)
+        power = {"pooled": 0.119746914204, "U2": 0.222858076164, "U4": 0.222858076164}
+        for row in rows:
+            self.assertAlmostEqual(row["null_alpha_exact"], ALPHA, places=12)
+            self.assertGreater(row["cutoff_tie_probability"], 0)
+            self.assertLess(row["cutoff_tie_probability"], 1)
+            exact = row["power_exact"]
+            if row["f"] == 0:
+                self.assertAlmostEqual(exact, ALPHA, places=12)
+            if row["f"] == 0.025 and row["r_Z"] == 0.5:
+                self.assertAlmostEqual(exact, power[row["test"]], places=10)
+                sampling_error = np.sqrt(exact * (1 - exact) / trials)
+                self.assertLessEqual(abs(exact - row["power_monte_carlo"]), 5 * sampling_error)
+
 
 if __name__ == "__main__":
     unittest.main()

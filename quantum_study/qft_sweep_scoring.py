@@ -10,7 +10,10 @@ from dataclasses import dataclass
 import numpy as np
 
 from .alarm_statistics import randomized_cutoff, standardize as _standardize
-from .qft_exchange import CHECKS_PER_ATTEMPT, RECOVERY_CONFIDENCE, _checks_per_attempt
+from .qft_exchange import (
+    CHECKS_PER_ATTEMPT, RECOVERY_CONFIDENCE, _checks_per_attempt,
+    _validate_recovery_confidence,
+)
 from .qft_sweep_grid import EXTENDED_SCHEDULE_STUDIES, percentage_looks, random_looks
 
 
@@ -60,10 +63,10 @@ class ReplayResult:
     reset: np.ndarray
 
 
-# Proposal §2 reports the first full attempt at which Eve reaches 99% confidence.
-def recovery_declarations(posterior, attempts):
+# Proposal §2 reports the first full attempt at which Eve reaches the configured confidence.
+def recovery_declarations(posterior, attempts, confidence=RECOVERY_CONFIDENCE):
     """Return declaration attempts and guesses, using cap + 1 and -1 otherwise."""
-    confident = posterior.max(axis=-1) >= RECOVERY_CONFIDENCE
+    confident = posterior.max(axis=-1) >= _validate_recovery_confidence(confidence)
     declared = confident.any(axis=1)
     first = confident.argmax(axis=1)
     attempt = np.where(declared, first + 1, attempts + 1)

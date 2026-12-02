@@ -319,15 +319,29 @@ def normal_power(name, cutoff, n, q, p):
     return float(norm.sf((boundary - mean) / np.sqrt(variance)))
 
 
-def calculate(trials=POWER_TRIALS, seed=POWER_SEED):
+def calculate(trials=POWER_TRIALS, seed=POWER_SEED, *, match_false_alarm=False):
+    """Enumerate exact power with strict cutoffs or matched false-alarm rates."""
     grid = count_grid(COUNTS)
     null_mass = joint_probability(grid, COUNTS, BASELINE)
     statistics = statistics_from_counts(grid, COUNTS, BASELINE)
     names = ("pooled", "U2")
     cutoffs = {name: cutoff_exact(statistics[name], null_mass) for name in names}
-    masks = {name: statistics[name] > cutoffs[name] for name in names}
-    null_sizes = {name: float(null_mass[masks[name]].sum()) for name in names}
-    if any(size > ALPHA + 1e-10 for size in null_sizes.values()):
+    above = {name: statistics[name] > cutoffs[name] for name in names}
+    tied = {name: statistics[name] == cutoffs[name] for name in names}
+    strict_sizes = {name: float(null_mass[above[name]].sum()) for name in names}
+    null_sizes = strict_sizes.copy()
+    tie_probabilities = dict.fromkeys(names, 0.0)
+    tie_rng = None
+    if match_false_alarm:
+        tie_rng = np.random.default_rng(np.random.SeedSequence(seed).spawn(1)[0])
+        for name in names:
+            tie_mass = float(null_mass[tied[name]].sum())
+            # Choose the rejection fraction at the cutoff that fills the size gap.
+            tie_probabilities[name] = float(np.clip((ALPHA - strict_sizes[name]) / tie_mass, 0, 1))
+            null_sizes[name] += tie_probabilities[name] * tie_mass
+        if any(abs(size - ALPHA) > 1e-10 for size in null_sizes.values()):
+            raise AssertionError("The exact single-look false-alarm target was not matched")
+    elif any(size > ALPHA + 1e-10 for size in null_sizes.values()):
         raise AssertionError("The exact single-look false-alarm target was exceeded")
 
     rng, rows = np.random.default_rng(seed), []
@@ -338,18 +352,27 @@ def calculate(trials=POWER_TRIALS, seed=POWER_SEED):
             observed = statistics_from_counts(
                 rng.binomial(COUNTS, p, size=(trials, 4)), COUNTS, BASELINE,
             )
+            tie_draws = tie_rng.random(trials) if tie_rng is not None else None
             for name in names:
-                exact = float(attacked_mass[masks[name]].sum())
-                empirical = float(np.mean(observed[name] > cutoffs[name]))
+                exact = float(attacked_mass[above[name]].sum())
+                rejected = observed[name] > cutoffs[name]
+                if match_false_alarm:
+                    gamma = tie_probabilities[name]
+                    exact += gamma * float(attacked_mass[tied[name]].sum())
+                    rejected |= (observed[name] == cutoffs[name]) & (tie_draws < gamma)
+                    comparison = {"cutoff_tie_probability": gamma}
+                else:
+                    comparison = {
+                        "power_normal_approx": normal_power(name, cutoffs[name], COUNTS, BASELINE, p),
+                    }
+                empirical = float(rejected.mean())
                 rows.append({
                     "n": int(COUNTS.sum()), "r_Z": r, "f": f, "test": name,
                     "null_alpha_exact": null_sizes[name],
                     "cutoff_strict_gt": cutoffs[name], "power_exact": exact,
                     "power_monte_carlo": empirical,
                     "mc_se": float(np.sqrt(empirical * (1 - empirical) / trials)),
-                    "power_normal_approx": normal_power(
-                        name, cutoffs[name], COUNTS, BASELINE, p,
-                    ),
+                    **comparison,
                     "qZ_attack": float(p[0]), "qX_attack": float(p[2]),
                     "trials": trials,
                 })
@@ -357,11 +380,12 @@ def calculate(trials=POWER_TRIALS, seed=POWER_SEED):
     return rows
 
 
+def _write_power_csv(rows, path):
+    _write_csv(path, list(rows[0]), ([row[key] for key in rows[0]] for row in rows))
+
+
 def save_power_results(rows, folder):
-    _write_csv(
-        folder / "bb84_single_look_power.csv", list(rows[0]),
-        ([row[key] for key in rows[0]] for row in rows),
-    )
+    _write_power_csv(rows, folder / "bb84_single_look_power.csv")
     fig, ax = plt.subplots(figsize=(7.5, 4.2))
     for label, title, marker in (
         ("pooled", "Pooled count", "o"),
@@ -385,25 +409,34 @@ def save_power_results(rows, folder):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
-    folder = parser.parse_args(argv).output_dir
+    parser.add_argument(
+        "--match-false-alarm", action="store_true",
+        help="Export exact power with cutoff ties randomized to match the 5%% false-alarm rate",
+    )
+    args = parser.parse_args(argv)
+    folder = args.output_dir
     folder.mkdir(parents=True, exist_ok=True)
-    save_measurement_cases(folder)
-    qber_rows = save_ideal_qber(folder)
-    save_state_errors(folder)
-    save_plot(qber_rows, folder)
-
-    power_rows = calculate()
-    save_power_results(power_rows, folder)
+    if args.match_false_alarm:
+        power_rows = calculate(match_false_alarm=True)
+        _write_power_csv(power_rows, folder / "bb84_single_look_matched_power.csv")
+    else:
+        save_measurement_cases(folder)
+        qber_rows = save_ideal_qber(folder)
+        save_state_errors(folder)
+        save_plot(qber_rows, folder)
+        power_rows = calculate()
+        save_power_results(power_rows, folder)
     print("Known baselines: qZ=0.002, qX=0.038, n=100 (25/state)")
     print("Exact null sizes: ", {
         row["test"]: round(row["null_alpha_exact"], 5)
         for row in power_rows if row["f"] == 0 and row["r_Z"] == 0.5
     })
-    print("r=0.5: exact power by f")
-    for f in F_VALUES:
-        selected = [row for row in power_rows if row["r_Z"] == 0.5 and row["f"] == f]
-        print(f"  f={f:6.3f}: pooled={selected[0]['power_exact']:.4f}; "
-              f"U2={selected[1]['power_exact']:.4f}; U4={selected[2]['power_exact']:.4f}")
+    for r in R_VALUES if args.match_false_alarm else R_VALUES[:1]:
+        print(f"r={r:g}: exact power by f")
+        for f in F_VALUES:
+            selected = [row for row in power_rows if row["r_Z"] == r and row["f"] == f]
+            print(f"  f={f:6.3f}: pooled={selected[0]['power_exact']:.4f}; "
+                  f"U2={selected[1]['power_exact']:.4f}; U4={selected[2]['power_exact']:.4f}")
     print(f"Results saved in {folder}")
 
 

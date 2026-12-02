@@ -30,6 +30,13 @@ _EIGENSTATES = np.array([[1, 0], [0, 1], [1, 1], [1, -1]], dtype=complex)
 _EIGENSTATES[2:] /= np.sqrt(2)
 
 
+def _validate_recovery_confidence(value):
+    confidence = np.asarray(value, dtype=float)
+    if confidence.ndim != 0 or not np.isfinite(confidence) or not 0 < confidence < 1:
+        raise ValueError("recovery_confidence must be a finite scalar between zero and one")
+    return float(confidence)
+
+
 # Project bit ordering for the integer block word in Papadopoulos and Linvill, §4.1.
 def _bits(width):
     return (np.arange(2**width)[:, None] >> np.arange(width - 1, -1, -1)) & 1
@@ -421,7 +428,7 @@ def _simulate_paths(
     intercept_probability=0.0, eve_z_probabilities=(), include_posterior=True,
     include_prepared_state=False, include_check_increments=False,
     balanced_secrets=False, redraw_probability=1.0, include_bit_posterior=True,
-    score_rates=None,
+    score_rates=None, recovery_confidence=RECOVERY_CONFIDENCE,
 ):
     _validate_path_settings(trials, attempts, qubits, intercept_probability)
     if not (q_z >= 0 and q_x >= 0 and q_z + q_x <= 1):
@@ -437,6 +444,7 @@ def _simulate_paths(
     if redraw.ndim != 0 or not 0 <= float(redraw) <= 1:
         raise ValueError("redraw_probability must be a probability scalar")
     redraw_probability = float(redraw)
+    recovery_confidence = _validate_recovery_confidence(recovery_confidence)
 
     readout_by_mode = {}
     for name, errors in endpoint_modes.items():
@@ -705,7 +713,7 @@ def _simulate_paths(
                 active_log_posterior += np.log(np.maximum(hypothesis_likelihood, _TINY))
             active_log_posterior -= logsumexp(active_log_posterior, axis=-1, keepdims=True)
             log_posterior[attacking] = active_log_posterior
-            declared = np.exp(log_posterior.max(axis=1)) >= RECOVERY_CONFIDENCE
+            declared = np.exp(log_posterior.max(axis=1)) >= recovery_confidence
             interception_rates[declared] = 0.0
         if include_posterior:
             posterior[:, attempt] = np.exp(log_posterior)
@@ -727,7 +735,7 @@ def simulate_paths(
     include_prepared_state=False, readout_errors=(0.0, 0.0),
     endpoint_rng=None, include_check_increments=False,
     balanced_secrets=False, redraw_probability=1.0,
-    include_bit_posterior=True,
+    include_bit_posterior=True, recovery_confidence=RECOVERY_CONFIDENCE,
 ):
     """Sample one endpoint mode through the attempt cap.
 
@@ -745,6 +753,7 @@ def simulate_paths(
         balanced_secrets=balanced_secrets,
         redraw_probability=redraw_probability,
         include_bit_posterior=include_bit_posterior,
+        recovery_confidence=recovery_confidence,
         endpoint_modes={name: readout_errors},
         endpoint_rngs={name: rng if endpoint_rng is None else endpoint_rng},
     )
@@ -757,6 +766,7 @@ def simulate_paired_paths(
     include_posterior=True, include_prepared_state=False,
     include_check_increments=False, balanced_secrets=False,
     redraw_probability=1.0, include_bit_posterior=False, score_rates=None,
+    recovery_confidence=RECOVERY_CONFIDENCE,
 ):
     """Share the exchange through decoding, then sample each mode's readout.
 
@@ -784,5 +794,6 @@ def simulate_paired_paths(
         redraw_probability=redraw_probability,
         include_bit_posterior=include_bit_posterior,
         score_rates=score_rates,
+        recovery_confidence=recovery_confidence,
         endpoint_modes=endpoint_modes, endpoint_rngs=endpoint_rngs,
     )

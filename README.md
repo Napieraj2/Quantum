@@ -39,7 +39,7 @@ Both readout models share the link noise, interception records, and Eve's declar
 
 ![Proposal recovery counts and held-out false alarms for pooled, joint, and prepared-state checks under both readout models.](report/figures/proposal_recovery_readout.png)
 
-The prepared-state rule yielded the most observed Eve recoveries before alarm in the exploratory grid for both readout models. The main comparison weights 1,080 settings equally and uses the initial screening cohort, 10,000-session fits, and immediate rejection at checks on attempts 25, 50, and 100. Each detector and readout model uses 1,105,920 attacked sessions and 81,920 distinct noise-only sessions across 20 calibration groups. A recovery counts when Eve correctly declares the secret before Bob's first alarm, or by the cap if Bob raises none. [Exact Table 1 row filter](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
+The exploratory comparison weights 1,080 settings equally and uses the initial screening cohort, 10,000-session fits, and immediate rejection at checks on attempts 25, 50, and 100. Each detector and readout model uses 1,105,920 attacked sessions and 81,920 distinct noise-only sessions across 20 calibration groups. A recovery counts when Eve correctly declares the secret before Bob's first alarm, or by the cap if Bob raises none. [Exact Table 1 row filter](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
 
 | Detector | Total recoveries, ideal / Fez | Recovery in one mode, ideal only / Fez only | False-alarm rate, ideal / Fez |
 | --- | ---: | ---: | ---: |
@@ -47,7 +47,7 @@ The prepared-state rule yielded the most observed Eve recoveries before alarm in
 | Joint-check surprisal | 59 / 89 | 6 / 36 | 4.99% / 5.07% |
 | Prepared-state check errors | 144 / 118 | 40 / 14 | 5.12% / 5.01% |
 
-The simultaneous 95% intervals for the prepared-state rule's excess recoveries over the other two rules exclude zero under ideal readout and include zero under Fez-based readout. These intervals condition on the tested grid and fitted rules. Individual groups had 4.00–6.59% false alarms, and 97 of 120 group-rule-readout estimates were within 4.5–5.5%. Two rules in the same group exceeded 5% after correction. The focused two-Eve confirmation recorded **0/10,240** recoveries per detector and mode. [Group calibration intervals](validation/results/qft_headline_false_alarms.csv) · [Uncertainty analysis](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
+Under ideal readout, prepared-state weighting yielded more Eve recoveries than either alternative, indicating weaker protection on this grid. The simultaneous 95% contrasts include zero under Fez-based readout. The intervals condition on the tested grid and fitted rules. Individual groups had 4.00–6.59% false alarms, and 97 of 120 estimates were within the descriptive 4.5–5.5% band. Two headline rules in the same group exceeded 5% after correction. The focused two-Eve confirmation recorded **0/10,240** recoveries per detector and mode. [Group calibration intervals](validation/results/qft_headline_false_alarms.csv) · [Uncertainty analysis](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
 
 The focused two-Eve replay conditions on Bob's public outcome and uses only Eve's records through the decision. Among accepted sessions, it estimates predictive leakage lower bounds of 0.140 bits under ideal readout and 0.151 bits under Fez-based readout. [Outcome analysis](validation/MODEL_NOTES.md#information-by-public-outcome)
 
@@ -77,7 +77,7 @@ The same stress setting uses decisions at attempts **50, 100, and 200**. Resetti
 | Fez-based | Reject on alarm | 199 | 199 | 639 | 634 (6.19%) | 261.2 | 1,044.8 |
 | Fez-based | Reset on early alarm | 199 | 55 | 6,573 | 6,546 (63.93%) | 800 | 3,200 |
 
-Discarding alarm evidence while reusing the key raised exposed acceptance from **4.51% to 67.72%** of attacked sessions under ideal readout. Fewer noise-only sessions ended in rejection, and the number of sessions with any alarm stayed the same. The reset policy trades security for availability in this stress test. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
+Discarding alarm evidence while reusing the key raised exposed acceptance from **4.51% to 67.72%** of attacked sessions under ideal readout and from **6.19% to 63.93%** under Fez-based readout. Fewer noise-only sessions ended in rejection, and the number of sessions with any alarm stayed the same. The reset policy trades confidentiality for availability in this stress test. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
 
 <details>
 <summary>Run settings and reproduction</summary>

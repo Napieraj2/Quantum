@@ -35,7 +35,7 @@
 \end{center}
 
 \paragraph{Abstract.}
-This study simulates a noisy two-pass quantum Fourier transform (QFT) exchange \cite{papadopoulos} and compares how often Eve recovers a repeated four-bit secret before Bob raises an alarm. On the exploratory 100-attempt grid, the prepared-state rule allowed the most recoveries under both readout models. The Fez-based simulation adds independent assignment errors measured on one IBM Fez qubit. In the ideal-readout stress test, clearing Bob's alarm evidence while retaining the secret raised the share of attacked sessions with accepted, exposed keys from 4.51\% to 67.72\%.
+This study simulates a noisy two-pass quantum Fourier transform (QFT) exchange \cite{papadopoulos} with a repeated four-bit secret. On the exploratory 100-attempt grid, Eve recovered the secret before alarm more often under prepared-state weighting than under either alternative with ideal readout. The differences were inconclusive in the Fez-based simulation, which uses independent assignment errors measured on one IBM Fez qubit. In the 16-Eve stress test, clearing alarm evidence while retaining the secret raised exposed acceptance from 4.51\% to 67.72\% of attacked sessions under ideal readout and from 6.19\% to 63.93\% under Fez-based readout.
 
 \section{Introduction and research question}
 Eavesdroppers can combine observations across retransmissions of a secret \cite{reuse,papadopoulos}. Reference \cite{papadopoulos} describes a two-pass QFT exchange with Bob's private phases and Alice's hidden checks. This study adds fixed Pauli noise to both legs and tracks what a coalition learns about the repeated four-bit secret.
@@ -139,7 +139,7 @@ A repeat of the sweep using the saved Fez counts reproduced all three result tab
 \subsection*{QFT detector comparison}
 The headline comparison uses the initial 1,024 sessions from each of the 1,080 main settings, immediate rejection, and the 10,000-session fits. Table~\ref{tab:qft-detectors} uses only the 400-check rule. Separate final-only and scheduled rules yielded zero recoveries at 20 and 50 checks, and one or two per rule at 100 checks. Each rule and readout model used 1,105,920 attacked sessions.
 
-The simultaneous intervals separate the prepared-state rule from both alternatives under ideal readout. All Fez-based contrasts include zero. The estimates condition on the equally weighted grid and fitted cutoffs.
+Under ideal readout, the simultaneous intervals show more Eve recoveries under prepared-state weighting than under either alternative. More recoveries indicate weaker protection by this metric. All Fez-based intervals include zero. The estimates condition on the tested grid and fitted cutoffs.
 
 \begin{table}[!htbp]
   \centering
@@ -190,7 +190,7 @@ The stress setting uses two-qubit blocks, pooled check errors, \((q_Z,q_X)=(0.00
 
 \begin{table}[!htbp]
   \centering
-  \caption{Counts give recoveries before Bob's alarm or by the cap, per 10,240 sessions. The threshold runs check at 25\%, 50\%, and 100\% of the cap. The focused two-Eve case uses the same noise, width, and interception rate, with \(r=(0.1,0.9)\). The last column counts wrong declarations on full paths regardless of alarms.}
+  \caption{Each result uses 10,240 attacked sessions. Correct recoveries count before Bob's alarm or by the cap if no alarm. The threshold runs check at 25\%, 50\%, and 100\% of the cap. The two-Eve case uses the same noise, width, and interception rate, with \(r=(0.1,0.9)\). Eve declares by the cap on every full stress path at all thresholds, regardless of Bob's alarm. The last column counts her wrong declarations on those paths.}
   \label{tab:timing}
   \begin{tabular}{lrr}
     \toprule
@@ -206,7 +206,7 @@ The stress setting uses two-qubit blocks, pooled check errors, \((q_Z,q_X)=(0.00
     \toprule
     & Two Eves, 100 attempts & \multicolumn{3}{c}{16 \(X\)-only Eves, 200 attempts} \\
     \cmidrule(lr){2-2}\cmidrule(lr){3-5}
-    Threshold & Either readout & Ideal & Fez-based & Wrong on full path \\
+    Threshold & Correct, either readout & Correct, ideal & Correct, Fez-based & Wrong guesses by cap \\
     \midrule
     95\%   & 0 & 9,032 & 9,034 & 266 \\
     99\%   & 0 & 7,800 & 7,804 & 42 \\
@@ -307,15 +307,15 @@ The Fez-based simulation uses only the single-qubit assignment rates in Table~\r
 \FloatBarrier
 \section{Discussion and limitations}
 \subsection*{Detector comparison}
-Table~\ref{tab:qft-detectors} weights settings equally. Its intervals quantify session sampling under the existing fits. The 1,000-session fits gave the same observed recovery ordering on shared attack paths. A fresh grid with prespecified weights could test the ordering at matched false-alarm rates.
+Table~\ref{tab:qft-detectors} weights settings equally. The ideal-readout counts range from 59 to 144. The 1,000-session fits retain the observed ordering on shared paths. Selecting a detector would require prespecified weights and a decision criterion on fresh paths at matched false-alarm rates.
 
-Headline aggregate false alarms ranged from 4.97\% to 5.14\% over 81,920 holdouts per rule and readout. Individual 4,096-session holdouts ranged from 4.00\% (simultaneous 95\% interval 3.01--5.20\%) to 6.59\% (5.30--8.07\%). Of 120 rates, 97 fell within 4.5--5.5\%. The Fez-based four-qubit noiseless-link pooled and joint rules exceeded 5\% after Holm correction across 840 tests (adjusted \(p=0.0162\) and \(0.0061\)).
+Headline aggregate false alarms ranged from 4.97\% to 5.14\% over 81,920 holdouts per rule and readout. Individual 4,096-session holdouts ranged from 4.00\% (simultaneous 95\% interval 3.01--5.20\%) to 6.59\% (5.30--8.07\%). Of 120 rates, 97 fell within the descriptive 4.5--5.5\% band. Holm-adjusted tests identified four rates above 5\% across 840 comparisons, including two headline rules for Fez-based readout with four-qubit blocks and noiseless links.
 
 \paragraph{Finite calibration.}
 The reference-profile study varied the rates between known values, estimates, and corners of joint 95\% regions \cite{mannalath}. Across tested corners, scheduled BB84 \(U_4\) detection at \(P(Z)=0.1\) ranged from 20.59\% to 32.57\% with 1,000 observations per rate and from 29.26\% to 32.49\% with 10,000. In the ideal QFT confirmation, the prepared-state attack alarm rate ranged from 65.48\% to 67.24\%, with zero recoveries in 4,096 trials.
 
 \subsection*{Alarm timing and acceptance}
-Table~\ref{tab:timing} varies decision timing and frequency. At fixed times and cutoff, reset sacrifices security for availability (Table~\ref{tab:reset}). The alarm count stays fixed, but Bob accepts more exposed keys because Alice retains the secret and Eve retains her records.
+Table~\ref{tab:timing} varies decision timing and frequency. At fixed times and cutoff, reset sacrifices confidentiality for availability (Table~\ref{tab:reset}). The alarm count stays fixed. Bob accepts more exposed keys because Alice retains the secret and Eve retains her records.
 
 \subsection*{Information in Eve's modeled records}
 Let \(K\) be the uniform four-bit secret and \(T_t\) the coalition's records and Alice's check disclosures through attempt \(t\). The exchange continues regardless of alarms, and Eve stops intercepting when she declares the secret. Equation~\eqref{eq:transcript-information} gives the expected entropy reduction for posterior \(p_t\).
@@ -366,7 +366,7 @@ The pooled-rule replay conditions on Bob's public alarm time, acceptance, or key
 The simulation assumes fixed Pauli noise and in-transit intercept--resend with classical records. An end-to-end hardware test would need to exercise both links and characterize correlated errors and variation across jobs. Comparing against fresh secrets at the same check budget would isolate the effect of reuse.
 
 \section{Conclusion}
-Prepared-state weighting allowed the most recoveries on the exploratory grid, and reset increased exposed acceptance under stress. The conditional leakage estimates describe one simulated setting and its public outcomes. Unconditional QKD security requires a separate protocol analysis against a general adversary.
+On the exploratory ideal-readout grid, Eve recovered the secret most often under prepared-state weighting. The Fez-based contrasts remain inconclusive. Reset with the same secret increased exposed acceptance to 67.72\% of attacked ideal-readout sessions and 63.93\% of Fez-based sessions in the 16-Eve stress test. The conditional leakage estimates apply to one simulated setting. Unconditional QKD security requires a separate analysis against a general adversary.
 
 \paragraph{Contributions.}
 Andrew Napieraj led circuit implementation, calibration, simulation, and the hardware benchmark. Ian Chuang led independent BB84 power and recovery checks and the literature review. Both contributed to the proposal and interpretation.

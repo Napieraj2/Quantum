@@ -2,6 +2,8 @@
 
 ECSE 6969 final project · Andrew Napieraj and Ian Chuang
 
+[Report draft (PDF)](report/Final_Report.pdf) · [LaTeX source](report/Final_Report.tex)
+
 [Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [BB84 results](#bb84-detector-comparison) · [Hardware](#hardware-benchmark) · [Validation](#validation) · [Future work](#future-work)
 
 ## Run All

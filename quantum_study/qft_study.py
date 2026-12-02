@@ -14,10 +14,13 @@ from .qft_exchange import (
 )
 from .qft_sweep_grid import percentage_looks
 from .qft_sweep_scoring import (
-    DETECTORS,
+    POOLED_DETECTOR,
     PREPARED_STATE_DETECTOR,
     TARGET_FALSE_ALARM,
+    detector_arrays,
+    first_events,
     fit_alarm_rule,
+    mean_attempt_costs,
     recovery_declarations,
     replay_alarm,
 )
@@ -46,21 +49,14 @@ def load_gate_baseline(path):
 
 
 # Proposal §2's cumulative schedule uses the checks collected so far.
-def _check_totals(paths):
-    errors = np.cumsum(np.asarray(paths["check_errors"]), axis=1)
-    joint = np.cumsum(np.asarray(paths["joint_score"]), axis=1)
-    return errors, joint
-
-
 # The QFT notebook uses proposal §2's pooled error rate and check-pattern
 # likelihoods. Its joint score sums the negative log likelihoods.
-def _detector_statistics(paths, checks_per_attempt):
-    errors, joint = _check_totals(paths)
-    checks = checks_per_attempt * np.arange(1, errors.shape[1] + 1)
-    pooled = errors / checks
-    scores = dict(zip(DETECTORS, (pooled, joint)))
-    if "prepared_state_score" in paths:
-        scores[PREPARED_STATE_DETECTOR] = paths["prepared_state_score"].cumsum(axis=1)
+def _detector_statistics(paths, checks_per_attempt=None):
+    scores = {name: np.cumsum(values, axis=1) for name, values in detector_arrays(paths)}
+    if checks_per_attempt is not None:
+        errors = scores[POOLED_DETECTOR]
+        checks = checks_per_attempt * np.arange(1, errors.shape[1] + 1)
+        scores[POOLED_DETECTOR] = errors / checks
     return scores
 
 
@@ -82,20 +78,14 @@ def _study_rows(
 ):
     # Strictly before Bob's alarm is required by proposal §2, so Bob wins a tie.
     secret = np.asarray(paths["secret"], dtype=int)
-    alarm_first = (
-        (alarm_attempt <= attempts) & (alarm_attempt <= declaration_attempt)
-    )
-    declaration_first = (
-        (declaration_attempt <= attempts) & (declaration_attempt < alarm_attempt)
-    )
+    alarm_first, declaration_first = first_events(alarm_attempt, declaration_attempt, attempts)
     correct = declaration_first & (declaration_guess == secret)
     incorrect = declaration_first & ~correct
     inconclusive = ~(alarm_first | declaration_first)
     # Count the costs requested in proposal §3 through Bob's alarm or the cap (§2).
     session_attempt = np.minimum(alarm_attempt, attempts)
     # All payload and check qubits traverse both legs.
-    checks_per_attempt = _checks_per_attempt(block_qubits)
-    transmitted_per_attempt = 2 * (4 + checks_per_attempt)
+    mean_checks, mean_transmitted = mean_attempt_costs(session_attempt, block_qubits)
 
     # Project acceptance rule in QFT_Repeated_Secret.ipynb. Use Bob's alarms
     # through the final decision and require his decoded key to match Alice's.
@@ -112,10 +102,8 @@ def _study_rows(
         "correct_recovery_rate": np.mean(correct),
         "incorrect_recovery_rate": np.mean(incorrect),
         "inconclusive_rate": np.mean(inconclusive),
-        "mean_checks": np.mean(checks_per_attempt * session_attempt),
-        "mean_transmitted_qubits": np.mean(
-            session_attempt * transmitted_per_attempt
-        ),
+        "mean_checks": mean_checks,
+        "mean_transmitted_qubits": mean_transmitted,
         "accepted_sessions": accepted_sessions,
         "exposed_accepted_keys": exposed_accepted_keys,
         "accepted_key_exposure_rate": (
@@ -165,7 +153,10 @@ def _curve_rows(
 def _path_rngs(seed_sequence):
     """Keep Bob's endpoint assignment draws out of the physical RNG stream."""
     endpoint_seed = seed_sequence.spawn(1)[0]
-    return np.random.default_rng(seed_sequence), np.random.default_rng(endpoint_seed)
+    return {
+        "rng": np.random.default_rng(seed_sequence),
+        "endpoint_rng": np.random.default_rng(endpoint_seed),
+    }
 
 
 # Project validation for the QFT notebook's range of attempt caps and block settings.
@@ -222,18 +213,13 @@ def run_qft_study(
         include_prepared_state=compare_prepared_state,
         readout_errors=readout_errors,
     )
-    fit_rng, fit_endpoint_rng = _path_rngs(fit_root)
-    null_rng, null_endpoint_rng = _path_rngs(null_root)
-    attack_rng, attack_endpoint_rng = _path_rngs(attack_root)
-    fitted_null = simulate_paths(
-        fit_rng, endpoint_rng=fit_endpoint_rng, include_posterior=False, **common,
-    )
-    heldout_null = simulate_paths(
-        null_rng, endpoint_rng=null_endpoint_rng, include_posterior=False, **common,
+
+    fitted_null, heldout_null = (
+        simulate_paths(**_path_rngs(root), include_posterior=False, **common)
+        for root in (fit_root, null_root)
     )
     attack = simulate_paths(
-        attack_rng,
-        endpoint_rng=attack_endpoint_rng,
+        **_path_rngs(attack_root),
         intercept_probability=intercept_probability,
         eve_z_probabilities=eve_z_probabilities,
         **common,
@@ -241,9 +227,10 @@ def run_qft_study(
 
     # Use the same checks for both detectors, as in proposal §2's paired comparison.
     checks_per_attempt = _checks_per_attempt(block_qubits)
-    fit_statistics = _detector_statistics(fitted_null, checks_per_attempt)
-    null_statistics = _detector_statistics(heldout_null, checks_per_attempt)
-    attack_statistics = _detector_statistics(attack, checks_per_attempt)
+    fit_statistics, null_statistics, attack_statistics = (
+        _detector_statistics(paths, checks_per_attempt)
+        for paths in (fitted_null, heldout_null, attack)
+    )
     null_draws = np.random.default_rng(null_ties).random((trials, 1))
     attack_draws = np.random.default_rng(attack_ties).random((trials, 1))
     declaration_attempt, declaration_guess = recovery_declarations(attack["posterior"], attempts)

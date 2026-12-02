@@ -11,13 +11,12 @@ import pandas as pd
 from .qft_exchange import _eve_biases, simulate_paths
 from .qft_study import (
     DEFAULT_SEED,
-    _check_totals,
+    _detector_statistics,
     _path_rngs,
     _validate_study,
 )
 from .qft_sweep_grid import percentage_looks, random_looks
 from .qft_sweep_scoring import (
-    DETECTORS,
     TARGET_FALSE_ALARM,
     fit_alarm_rule,
     recovery_declarations,
@@ -36,7 +35,7 @@ def _look_schedules(rng, trials, attempts, look_range):
 
 
 def _decisions(check_totals, schedules, rules, attempts, ties):
-    for detector, totals in zip(DETECTORS, check_totals):
+    for detector, totals in check_totals.items():
         for schedule, looks in schedules.items():
             key = (detector, schedule)
             yield key, replay_alarm(
@@ -84,21 +83,20 @@ def run_qft_alarm_comparison(
         trials=trials, attempts=attempts, qubits=block_qubits,
         q_z=q_z, q_x=q_x, readout_errors=readout_errors,
     )
-    fit_rng, fit_endpoint_rng = _path_rngs(fit_seed)
-    noise_rng, noise_endpoint_rng = _path_rngs(noise_seed)
-    fit_totals = _check_totals(simulate_paths(
-        fit_rng, endpoint_rng=fit_endpoint_rng, include_posterior=False, **common,
+
+    fit_totals = _detector_statistics(simulate_paths(
+        **_path_rngs(fit_seed), include_posterior=False, **common,
     ))
     rules = {}
-    for detector, totals in zip(DETECTORS, fit_totals):
+    for detector, totals in fit_totals.items():
         moments = totals.mean(axis=0), totals.std(axis=0)
         for schedule, looks in fit_looks.items():
             rules[detector, schedule] = fit_alarm_rule(
                 totals, looks, target_false_alarm, moments=moments,
             )
     del fit_totals, totals
-    noise_totals = _check_totals(simulate_paths(
-        noise_rng, endpoint_rng=noise_endpoint_rng, include_posterior=False, **common,
+    noise_totals = _detector_statistics(simulate_paths(
+        **_path_rngs(noise_seed), include_posterior=False, **common,
     ))
     noise_rates = {
         key: (np.mean(decision.first_alarm <= attempts), decision.rejected.mean())
@@ -109,16 +107,15 @@ def run_qft_alarm_comparison(
     # Reuse each attack path across both detectors, schedules, and alarm responses.
     results = []
     for eve_count, path_seed in zip(coalition_sizes, attack_seed.spawn(len(coalition_sizes))):
-        path_rng, endpoint_rng = _path_rngs(path_seed)
         paths = simulate_paths(
-            path_rng, endpoint_rng=endpoint_rng, include_bit_posterior=False,
+            **_path_rngs(path_seed), include_bit_posterior=False,
             intercept_probability=intercept_probability,
             eve_z_probabilities=(eve_p_z,) * eve_count, **common,
         )
         declared_at, guess = recovery_declarations(paths["posterior"], attempts)
         recovered = (declared_at <= attempts) & (guess == paths["secret"])
         key_agrees = paths["final_key_agrees"]
-        attack_totals = _check_totals(paths)
+        attack_totals = _detector_statistics(paths)
         del paths
 
         for key, decision in _decisions(attack_totals, attack_looks, rules, attempts, attack_ties):

@@ -67,6 +67,38 @@ _CHECK_DISTRIBUTIONS = {
         0.07007475380803409,
     ]),
 }
+_BASELINE_FIELDS = ("shots_0", "errors_0", "shots_1", "errors_1")
+
+
+def _write_gate_baseline(path, source, counts):
+    exported = {"source": source, **dict(zip(_BASELINE_FIELDS, counts, strict=True))}
+    path.write_text(json.dumps(exported), encoding="utf-8")
+    return exported
+
+
+def _study_rows_without_false_alarms(
+    paths, alarm_attempt, declaration_attempt, declaration_guess, attempts,
+):
+    return _study_rows(
+        paths, "Joint-check surprisal", alarm_attempt,
+        np.full(len(alarm_attempt), attempts + 1), declaration_attempt,
+        declaration_guess, attempts, block_qubits=2,
+    )
+
+
+def _noiseless_paths(seed, **settings):
+    return simulate_paths(
+        np.random.default_rng(seed), q_z=0.0, q_x=0.0, **settings,
+    )
+
+
+def _binary_words(width):
+    return (np.arange(2**width)[:, None] >> np.arange(width - 1, -1, -1)) & 1
+
+
+def _assignment_matrix(readout_errors):
+    p01, p10 = readout_errors
+    return np.array([[1 - p01, p01], [p10, 1 - p10]])
 
 
 class QFTStudyTests(unittest.TestCase):
@@ -78,15 +110,7 @@ class QFTStudyTests(unittest.TestCase):
                 ("hardware", (1000, 17, 800, 32), (0.017, 0.04)),
                 ("aer", (250, 5, 500, 15), (0.02, 0.03)),
             ):
-                shots_0, errors_0, shots_1, errors_1 = counts
-                exported = {
-                    "source": source,
-                    "shots_0": shots_0,
-                    "errors_0": errors_0,
-                    "shots_1": shots_1,
-                    "errors_1": errors_1,
-                }
-                path.write_text(json.dumps(exported), encoding="utf-8")
+                exported = _write_gate_baseline(path, source, counts)
                 rates, provenance = load_gate_baseline(path)
                 np.testing.assert_allclose(rates, expected, atol=0, rtol=0)
                 self.assertEqual(provenance, exported)
@@ -95,10 +119,7 @@ class QFTStudyTests(unittest.TestCase):
                 load_gate_baseline(directory / "missing.json")
 
             for source, errors_0 in (("hardware", 11), ("unknown", 0)):
-                path.write_text(json.dumps({
-                    "source": source, "shots_0": 10, "errors_0": errors_0,
-                    "shots_1": 10, "errors_1": 0,
-                }), encoding="utf-8")
+                _write_gate_baseline(path, source, (10, errors_0, 10, 0))
                 with self.subTest(source=source), self.assertRaises(ValueError):
                     load_gate_baseline(path)
 
@@ -120,15 +141,14 @@ class QFTStudyTests(unittest.TestCase):
             attempts=4, trials=8, block_qubits=2, intercept_probability=0.1,
             target_false_alarm=target, seed=11,
         )
-        np.testing.assert_array_equal(summary["target_false_alarm"], target)
-        np.testing.assert_array_equal(curves["target_false_alarm"], target)
 
         comparison = run_qft_alarm_comparison(
             attempts=4, trials=8, block_qubits=2, intercept_probability=0.1,
             coalition_sizes=(1,), random_look_range=(2, 2), eve_p_z=0.7,
             target_false_alarm=target, seed=13,
         )
-        np.testing.assert_array_equal(comparison["target_false_alarm"], target)
+        for result in (summary, curves, comparison):
+            np.testing.assert_array_equal(result["target_false_alarm"], target)
         np.testing.assert_array_equal(comparison["eve_p_z"], 0.7)
 
         with self.assertRaises(ValueError):
@@ -301,15 +321,10 @@ class QFTStudyTests(unittest.TestCase):
         }
         alarm_attempt = np.array([2])
         declaration_attempt = np.array([2])
-        summary, alarm_first, correct, declaration_first = _study_rows(
-            paths,
-            "Joint-check surprisal",
-            alarm_attempt,
-            np.array([attempts + 1]),
-            declaration_attempt,
-            np.array([0]),
-            attempts,
-            block_qubits=2,
+        summary, alarm_first, correct, declaration_first = (
+            _study_rows_without_false_alarms(
+                paths, alarm_attempt, declaration_attempt, np.array([0]), attempts,
+            )
         )
         self.assertEqual(summary["alarm_rate"], 1.0)
         self.assertEqual(summary["correct_recovery_rate"], 0.0)
@@ -354,33 +369,23 @@ class QFTStudyTests(unittest.TestCase):
         alarm_attempt = np.array([3, 5, 5, 5])
         declaration_attempt = np.array([2, 2, 2, 5])
         declaration_guess = np.zeros(4, dtype=int)
-        summary, _, correct, _ = _study_rows(
-            paths,
-            "Joint-check surprisal",
-            alarm_attempt,
-            np.full(4, attempts + 1),
-            declaration_attempt,
-            declaration_guess,
-            attempts,
-            block_qubits=2,
+        summary, _, correct, _ = _study_rows_without_false_alarms(
+            paths, alarm_attempt, declaration_attempt, declaration_guess, attempts,
         )
         np.testing.assert_array_equal(correct, [True, True, True, False])
         self.assertEqual(summary["accepted_sessions"], 2)
         self.assertEqual(summary["exposed_accepted_keys"], 1)
         self.assertEqual(summary["accepted_key_exposure_rate"], 0.5)
 
-        no_acceptance, *_ = _study_rows(
+        no_acceptance, *_ = _study_rows_without_false_alarms(
             {
                 "secret": paths["secret"][:2],
                 "final_key_agrees": paths["final_key_agrees"][:2],
             },
-            "Joint-check surprisal",
             alarm_attempt[:2],
-            np.full(2, attempts + 1),
             declaration_attempt[:2],
             declaration_guess[:2],
             attempts,
-            block_qubits=2,
         )
         self.assertEqual(no_acceptance["accepted_sessions"], 0)
         self.assertEqual(no_acceptance["exposed_accepted_keys"], 0)
@@ -388,13 +393,8 @@ class QFTStudyTests(unittest.TestCase):
 
     def test_noiseless_checks_and_final_key_agree_for_all_block_sizes(self):
         for qubits in (1, 2, 4, 8, 16):
-            paths = simulate_paths(
-                np.random.default_rng(17),
-                trials=8,
-                qubits=qubits,
-                q_z=0.0,
-                q_x=0.0,
-                attempts=2,
+            paths = _noiseless_paths(
+                17, trials=8, qubits=qubits, attempts=2,
                 include_posterior=False,
                 include_prepared_state=True,
             )
@@ -406,11 +406,8 @@ class QFTStudyTests(unittest.TestCase):
         rng = np.random.default_rng(29)
         probabilities = rng.dirichlet(np.arange(1, 9), size=2)
         readout_errors = (0.13, 0.27)
-        assignment = np.array([
-            [1 - readout_errors[0], readout_errors[0]],
-            [readout_errors[1], 1 - readout_errors[1]],
-        ])
-        bits = (np.arange(8)[:, None] >> np.arange(2, -1, -1)) & 1
+        assignment = _assignment_matrix(readout_errors)
+        bits = _binary_words(3)
         transition = np.empty((8, 8))
         for encoded, encoded_bits in enumerate(bits):
             transition[encoded] = np.prod(
@@ -432,9 +429,7 @@ class QFTStudyTests(unittest.TestCase):
         phases = np.exp(1j * np.linspace(0.17, 2.41, qubits))[None, None]
         weights = 2 ** np.arange(qubits - 1, -1, -1)
         payload = np.array([1, 6, 11, 14])
-        payload_bits = (
-            np.arange(16)[:, None] >> np.arange(3, -1, -1)
-        ) & 1
+        payload_bits = _binary_words(4)
         payload_words = payload_bits @ weights[payload]
         payload_mask = weights[payload].sum()
         candidates = ((0xA53C & ~payload_mask) + payload_words)[None, None]
@@ -467,19 +462,13 @@ class QFTStudyTests(unittest.TestCase):
             pattern[0, 0], dense[outcomes[0, 0]].sum(), atol=2e-15, rtol=0,
         )
 
-        decoded_bits = (
-            np.arange(2**qubits)[:, None]
-            >> np.arange(qubits - 1, -1, -1)
-        ) & 1
+        decoded_bits = _binary_words(qubits)
         checks = np.setdiff1d(np.arange(qubits), payload)[None, None]
         observed = (
             (0x39A7 >> (qubits - 1 - checks)) & 1
         )
         readout_errors = (0.07, 0.19)
-        assignment = np.array([
-            [1 - readout_errors[0], readout_errors[0]],
-            [readout_errors[1], 1 - readout_errors[1]],
-        ])
+        assignment = _assignment_matrix(readout_errors)
         observed_probability = np.prod(
             assignment[
                 decoded_bits[:, checks[0, 0]],
@@ -517,9 +506,8 @@ class QFTStudyTests(unittest.TestCase):
 
     def test_certain_readout_flip_is_part_of_bobs_null_model(self):
         for qubits in (1, 2, 4, 8, 16):
-            paths = simulate_paths(
-                np.random.default_rng(31), trials=4, qubits=qubits,
-                q_z=0.0, q_x=0.0, attempts=2, include_posterior=False,
+            paths = _noiseless_paths(
+                31, trials=4, qubits=qubits, attempts=2, include_posterior=False,
                 include_prepared_state=True, readout_errors=(1.0, 1.0),
             )
             expected_errors = 12 if qubits == 16 else 4
@@ -584,8 +572,8 @@ class QFTStudyTests(unittest.TestCase):
         )
 
     def test_one_qubit_full_x_interception_recovers_each_payload_bit(self):
-        paths = simulate_paths(
-            np.random.default_rng(17), trials=32, qubits=1, q_z=0.0, q_x=0.0,
+        paths = _noiseless_paths(
+            17, trials=32, qubits=1,
             attempts=2, intercept_probability=1.0, eve_z_probabilities=(0.0,),
         )
         first = paths["posterior"][:, 0]
@@ -610,10 +598,10 @@ class QFTStudyTests(unittest.TestCase):
         attempts = 20
         for qubits in (2, 4):
             settings = dict(
-                trials=32, qubits=qubits, q_z=0.0, q_x=0.0, attempts=attempts,
+                trials=32, qubits=qubits, attempts=attempts,
                 intercept_probability=1.0, eve_z_probabilities=(0.0,),
             )
-            paths = simulate_paths(np.random.default_rng(17), **settings)
+            paths = _noiseless_paths(17, **settings)
             declarations, _ = recovery_declarations(paths["posterior"], attempts)
             early_trials = np.flatnonzero(declarations < attempts)
             self.assertGreater(len(early_trials), 0)
@@ -624,8 +612,8 @@ class QFTStudyTests(unittest.TestCase):
                 np.testing.assert_array_equal(suffix, np.broadcast_to(suffix[0], suffix.shape))
             self.assertTrue(paths["final_key_agrees"][early_trials].all())
 
-            without_posterior = simulate_paths(
-                np.random.default_rng(17), include_posterior=False, **settings,
+            without_posterior = _noiseless_paths(
+                17, include_posterior=False, **settings,
             )
             for name, values in without_posterior.items():
                 np.testing.assert_array_equal(values, paths[name])

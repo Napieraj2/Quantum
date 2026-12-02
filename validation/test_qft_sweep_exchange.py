@@ -77,15 +77,13 @@ class QFTSweepExchangeTests(unittest.TestCase):
                 redraw_probability=0.1,
             )
             for paths in modes.values():
-                shape = (16, 3, 4)
-                np.testing.assert_array_equal(
-                    paths["check_error_increments"].reshape(shape).sum(axis=-1),
-                    paths["check_errors"],
-                )
+                def summed(name):
+                    return paths[name].reshape(16, 3, 4).sum(axis=-1)
+
+                np.testing.assert_array_equal(summed("check_error_increments"), paths["check_errors"])
                 for score in ("joint_score", "prepared_state_score"):
                     np.testing.assert_allclose(
-                        paths[f"{score}_increments"].reshape(shape).sum(axis=-1),
-                        paths[score], atol=1e-14, rtol=0,
+                        summed(f"{score}_increments"), paths[score], atol=1e-14, rtol=0,
                     )
 
     def test_paired_modes_match_independent_twins_without_changing_eve(self):
@@ -130,17 +128,14 @@ class QFTSweepExchangeTests(unittest.TestCase):
             self.assertNotIn("bit_posterior", paired[name])
 
     def test_balanced_secret_input_is_exact_and_requires_full_cycles(self):
+        settings = dict(qubits=2, q_z=0.0, q_x=0.0, attempts=1, balanced_secrets=True)
         paths = simulate_paths(
-            np.random.default_rng(501), trials=32, qubits=2,
-            q_z=0.0, q_x=0.0, attempts=1, include_posterior=False,
-            balanced_secrets=True,
+            np.random.default_rng(501), trials=32, include_posterior=False, **settings,
         )
         np.testing.assert_array_equal(np.bincount(paths["secret"]), 2)
         with self.assertRaises(ValueError):
             simulate_paths(
-                np.random.default_rng(501), trials=17, qubits=2,
-                q_z=0.0, q_x=0.0, attempts=1,
-                balanced_secrets=True,
+                np.random.default_rng(501), trials=17, **settings,
             )
 
     def test_sticky_basis_redraws_after_every_passing_signal(self):

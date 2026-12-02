@@ -58,6 +58,19 @@ def _sample_paulis(states, rng, q_z, q_x):
 
 # Proposal §2 specifies independent hits by sequential X/Z intercept-resend
 # devices. The record selection supports the likelihood reduction below.
+def _measure_resend(states, records, hit, x_basis, rng, *, keep_first):
+    """Replace selected signals with measured eigenstates and retain the record."""
+    measured = states[hit]
+    p_zero = np.where(x_basis, abs(measured.sum(axis=1))**2 / 2, abs(measured[:, 0])**2)
+    outcome = rng.random(len(p_zero)) >= p_zero.clip(0, 1)
+    codes = 2 * x_basis + outcome
+    states[hit] = _EIGENSTATES[codes]
+    if keep_first:
+        current = records[hit]
+        codes = np.where(current == -1, codes, current)
+    records[hit] = codes
+
+
 def _intercept_leg(states, rng, rate, eve_z_probabilities, keep_first):
     """Sample every Eve, retaining the first or last record on each signal."""
     records = np.full(states.shape[:-1], -1, dtype=np.int8)
@@ -66,16 +79,7 @@ def _intercept_leg(states, rng, rate, eve_z_probabilities, keep_first):
     for p_z in eve_z_probabilities:
         hit = rng.random(records.shape) < rate
         x_basis = rng.random(hit.sum()) >= p_z
-        measured = states[hit]
-        p_zero = np.where(x_basis, abs(measured.sum(axis=1))**2 / 2, abs(measured[:, 0])**2)
-        outcome = rng.random(len(p_zero)) >= p_zero.clip(0, 1)
-        codes = 2 * x_basis + outcome
-        states[hit] = _EIGENSTATES[codes]
-        if keep_first:
-            empty = records[hit] == -1
-            records[hit] = np.where(empty, codes, records[hit])
-        else:
-            records[hit] = codes
+        _measure_resend(states, records, hit, x_basis, rng, keep_first=keep_first)
     return records
 
 
@@ -97,22 +101,10 @@ def _intercept_leg_sticky(
             hit = rng.random(trials) < rate
             if hit.any():
                 basis = basis_state[hit, eve]
-                measured = states[hit, signal]
-                p_zero = np.where(
-                    basis == 1,
-                    abs(measured.sum(axis=1))**2 / 2,
-                    abs(measured[:, 0])**2,
-                ).clip(0.0, 1.0)
-                outcome = rng.random(hit.sum()) >= p_zero
-                codes = (2 * basis + outcome).astype(np.int8)
-                states[hit, signal] = _EIGENSTATES[codes]
-                if keep_first:
-                    current = records[hit, signal]
-                    records[hit, signal] = np.where(
-                        current == -1, codes, current,
-                    )
-                else:
-                    records[hit, signal] = codes
+                _measure_resend(
+                    states[:, signal], records[:, signal], hit, basis, rng,
+                    keep_first=keep_first,
+                )
 
             # Proposal §2 redraws after each passing signal, including a skip.
             redraw = rng.random(trials) < redraw_probability
@@ -244,15 +236,20 @@ def _half_frequency_transfer():
     interpolation /= interpolation.sum(axis=1, keepdims=True)
     real_transfer = interpolation[:-1].T.copy()
     imag_transfer = (interpolation[:-1] * frequencies[:-1, None]).T.copy()
-    return grid, real_transfer, imag_transfer, interpolation[-1]
+    cosine = np.cos(np.pi * grid / 2)
+    sine = np.sin(np.pi * grid / 2)
+    return grid, cosine, sine, real_transfer, imag_transfer, interpolation[-1]
+
+
+def _frequency_shifts(values, transfer):
+    """Interpolate a characteristic function at the three shifted frequencies."""
+    return np.moveaxis((values @ transfer).reshape(values.shape + (3,)), -1, 0)
 
 
 # Check-bit marginals from the same Fourier factors, §4.1, Eq. (3).
 def _fourier_bit_one_probabilities(coherence):
     """Approximate marginal probabilities in decoded word order (MSB first)."""
-    grid, real_transfer, imag_transfer, at_half = _half_frequency_transfer()
-    cosine = np.cos(np.pi * grid / 2)
-    sine = np.sin(np.pi * grid / 2)
+    grid, cosine, sine, real_transfer, imag_transfer, at_half = _half_frequency_transfer()
     marginal = np.empty(coherence.shape[:-2] + (coherence.shape[-1],))
     shape = coherence.shape[:-1] + (len(grid),)
     real = np.ones(shape)
@@ -271,8 +268,8 @@ def _fourier_bit_one_probabilities(coherence):
         # Appending bit d sends x to (x + d - 1/2)/2. Its two conditional
         # probabilities shift F(f/2) to F((f+1)/2) and F((f-1)/2); the
         # negative frequency is the conjugate of the positive one.
-        r_half, r_plus, r_minus = np.moveaxis((real @ real_transfer).reshape(shape + (3,)), -1, 0)
-        i_half, i_plus, i_minus = np.moveaxis((imag_scaled @ imag_transfer).reshape(shape + (3,)), -1, 0)
+        r_half, r_plus, r_minus = _frequency_shifts(real, real_transfer)
+        i_half, i_plus, i_minus = _frequency_shifts(imag_scaled, imag_transfer)
         real = cosine * r_half - sine * (a * (i_plus - i_minus) + b * (r_plus - r_minus))
         imag = cosine * i_half + sine * (a * (r_plus + r_minus) - b * (i_plus + i_minus))
         imag_scaled = imag / grid
@@ -284,9 +281,7 @@ def _fourier_readout_pattern_probability(
 ):
     """Likelihood of an observed check pattern after asymmetric readout."""
     p01, p10 = readout_errors
-    grid, real_transfer, imag_transfer, at_half = _half_frequency_transfer()
-    cosine = np.cos(np.pi * grid / 2)
-    sine = np.sin(np.pi * grid / 2)
+    grid, cosine, sine, real_transfer, imag_transfer, at_half = _half_frequency_transfer()
     shape = coherence.shape[:-1] + (len(grid),)
     real = np.ones(shape)
     imag_scaled = np.zeros(shape)
@@ -310,12 +305,8 @@ def _fourier_readout_pattern_probability(
         if signal + 1 == coherence.shape[-1]:
             break
 
-        r_half, r_plus, r_minus = np.moveaxis(
-            (real @ real_transfer).reshape(shape + (3,)), -1, 0
-        )
-        i_half, i_plus, i_minus = np.moveaxis(
-            (imag_scaled @ imag_transfer).reshape(shape + (3,)), -1, 0
-        )
+        r_half, r_plus, r_minus = _frequency_shifts(real, real_transfer)
+        i_half, i_plus, i_minus = _frequency_shifts(imag_scaled, imag_transfer)
         half = r_half + 1j * i_half
         plus = r_plus + 1j * i_plus
         minus = r_minus - 1j * i_minus
@@ -503,7 +494,6 @@ def _simulate_paths(
     basis_state = None
     if redraw_probability != 1.0:
         basis_state = _init_basis_state(rng, trials, eve_z_probabilities)
-    last_decoded = {}
 
     for attempt in range(attempts):
         # Hide the check positions until after measurement as in Papadopoulos
@@ -600,7 +590,11 @@ def _simulate_paths(
                     endpoint_rngs[name].random(reported.shape)
                     < readout_errors[reported]
                 )
-            last_decoded[name] = reported
+            if attempt + 1 == attempts:
+                final_key = np.take_along_axis(
+                    reported, payload, axis=check_axis,
+                ).reshape(trials, 4)
+                paths["final_key_agrees"] = (final_key == secret_bits[secret]).all(axis=1)
             observed = np.take_along_axis(reported, checks, axis=check_axis)
             mismatches = observed != values
             paths["check_errors"][:, attempt] = mismatches.sum(axis=(1, 2))
@@ -625,9 +619,7 @@ def _simulate_paths(
                         p01, p10 = readout_errors
                         check_ones = p01 + (1 - p01 - p10) * check_ones
                     rates = np.where(values != 0, 1 - check_ones, check_ones)
-                    paths["prepared_state_score"][:, attempt] = (
-                        _weighted_check_error_increments(rates, mismatches).sum(axis=(1, 2))
-                    )
+                    prepared_increment = _weighted_check_error_increments(rates, mismatches)
             else:
                 null = physical_null
                 if has_readout:
@@ -644,9 +636,10 @@ def _simulate_paths(
                     prepared_increment = _prepared_state_increments(
                         null, candidate_checks, values, mismatches,
                     )
-                    paths["prepared_state_score"][:, attempt] = prepared_increment.sum(
-                        axis=(1, 2),
-                    )
+            if include_prepared_state:
+                paths["prepared_state_score"][:, attempt] = prepared_increment.sum(
+                    axis=(1, 2),
+                )
 
             likelihood[likelihood >= _NEAR_ONE] = 1.0
             paths["joint_score"][:, attempt] = -np.log(
@@ -695,11 +688,7 @@ def _simulate_paths(
     # Finalize each endpoint mode while sharing Eve's common posterior arrays.
     if include_posterior and include_bit_posterior:
         bit_posterior = posterior @ secret_bits
-    for name, paths in mode_paths.items():
-        final_key = np.take_along_axis(
-            last_decoded[name], payload, axis=check_axis,
-        ).reshape(trials, 4)
-        paths["final_key_agrees"] = (final_key == secret_bits[secret]).all(axis=1)
+    for paths in mode_paths.values():
         if include_posterior:
             paths["posterior"] = posterior
             if include_bit_posterior:

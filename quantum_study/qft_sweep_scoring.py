@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .alarm_statistics import randomized_cutoff, standardize as _standardize
 from .qft_exchange import CHECKS_PER_ATTEMPT, RECOVERY_CONFIDENCE, _checks_per_attempt
 from .qft_sweep_grid import percentage_looks, random_looks
 
@@ -16,14 +17,19 @@ from .qft_sweep_grid import percentage_looks, random_looks
 # Proposal §2 sets the schedule-wide false-alarm target.
 TARGET_FALSE_ALARM = 0.05
 PROPOSAL_CHECK_BUDGETS = (20, 50, 100)
+POOLED_DETECTOR = "Pooled check errors"
 PREPARED_STATE_DETECTOR = "Prepared-state check errors"
 DETECTOR_FIELDS = {
-    "Pooled check errors": "check_errors",
+    POOLED_DETECTOR: "check_errors",
     "Joint-check surprisal": "joint_score",
     PREPARED_STATE_DETECTOR: "prepared_state_score",
 }
 DETECTORS = tuple(name for name in DETECTOR_FIELDS if name != PREPARED_STATE_DETECTOR)
 POLICIES = ("reject", "reset")
+
+
+def detector_arrays(dataset):
+    return ((name, dataset[field]) for name, field in DETECTOR_FIELDS.items() if field in dataset)
 
 
 @dataclass(frozen=True)
@@ -107,28 +113,17 @@ def make_schedule_catalog(setting, trials, seed):
                     name, _constant_schedule(trials, looks), "checks", budget,
                 )
     # Convert the common attempt schedule to retained checks for proposal rows.
-    schedules["attempt_25_50_100"] = Schedule(
-        "attempt_25_50_100",
-        _constant_schedule(trials, percentage_looks(attempts) * checks_per_look),
-        "checks" if check_units else "attempts", budget_cap,
-    )
-    if study not in ("stress", "mixed"):
-        return schedules
-
-    schedules["attempt_10_50_90_100"] = Schedule(
-        "attempt_10_50_90_100",
-        _constant_schedule(trials, percentage_looks(attempts, (0.1, 0.5, 0.9, 1.0))),
-        "attempts", attempts,
-    )
-    schedules["attempt_last_two"] = Schedule(
-        "attempt_last_two",
-        _constant_schedule(trials, np.unique((max(1, attempts - 1), attempts))),
-        "attempts", attempts,
-    )
-    schedules["attempt_random"] = Schedule(
-        "attempt_random", random_looks(np.random.default_rng(seed), trials, attempts),
-        "attempts", attempts,
-    )
+    fixed = {"attempt_25_50_100": percentage_looks(attempts) * checks_per_look}
+    extended = study in ("stress", "mixed")
+    if extended:
+        fixed["attempt_10_50_90_100"] = percentage_looks(attempts, (0.1, 0.5, 0.9, 1.0))
+        fixed["attempt_last_two"] = np.unique((max(1, attempts - 1), attempts))
+    unit = "checks" if check_units else "attempts"
+    for name, looks in fixed.items():
+        schedules[name] = Schedule(name, _constant_schedule(trials, looks), unit, budget_cap)
+    if extended:
+        looks = random_looks(np.random.default_rng(seed), trials, attempts)
+        schedules["attempt_random"] = Schedule("attempt_random", looks, unit, budget_cap)
     return schedules
 
 
@@ -144,18 +139,13 @@ def make_tie_draws(trials, schedules, seed):
     return result
 
 
-def _validate_increments(values):
+def _prefixes(values):
+    """Split cumulative evidence into finite sums and impossible-event counts."""
     values = np.asarray(values, dtype=float)
     if values.ndim != 2 or values.shape[0] < 1 or values.shape[1] < 1:
         raise ValueError("detector increments must be a nonempty trial-by-time matrix")
     if np.isnan(values).any() or np.isneginf(values).any():
         raise ValueError("detector increments cannot contain NaN or negative infinity")
-    return values
-
-
-def _prefixes(values):
-    """Split cumulative evidence into finite sums and impossible-event counts."""
-    values = _validate_increments(values)
     impossible = np.isposinf(values)
     return (
         np.cumsum(np.where(impossible, 0.0, values), axis=1),
@@ -163,28 +153,12 @@ def _prefixes(values):
     )
 
 
-def _standardize(values, centers, scales):
-    values = np.asarray(values, dtype=float)
-    centers = np.asarray(centers, dtype=float)
-    scales = np.asarray(scales, dtype=float)
-    delta = values - centers
-    scores = np.zeros_like(delta, dtype=float)
-    np.divide(delta, scales, out=scores, where=scales > 0)
-    scores[(scales == 0) & (delta > 0)] = np.inf
-    scores[(scales == 0) & (delta < 0)] = -np.inf
-    return scores
-
-
 def _cutoff(maxima, target):
     if not np.isscalar(target) or not 0 < target < 1:
         raise ValueError("target false-alarm probability must lie strictly between zero and one")
     maxima = np.asarray(maxima, dtype=float)
-    rank = int(np.ceil((1 - target) * len(maxima))) - 1
-    cutoff = float(np.partition(maxima, rank)[rank])
-    above = np.mean(maxima > cutoff)
-    tied = np.mean(maxima == cutoff)
-    tie = 0.0 if tied == 0 else float(np.clip((target - above) / tied, 0, 1))
-    return cutoff, tie
+    cutoff, tie = randomized_cutoff(maxima, target)
+    return float(cutoff), float(tie)
 
 
 def _null_moments(prefix, impossible):
@@ -230,10 +204,8 @@ def fit_alarm_rule(totals, looks, target, *, moments=None, impossible=None):
 def fit_rules(dataset, schedules, target=TARGET_FALSE_ALARM):
     """Fit schedule-wide null rules; return ``{(detector, key): AlarmRule}``."""
     result = {}
-    for detector, field in DETECTOR_FIELDS.items():
-        if field not in dataset:
-            continue
-        prefix, impossible = _prefixes(dataset[field])
+    for detector, values in detector_arrays(dataset):
+        prefix, impossible = _prefixes(values)
         moments = _null_moments(prefix, impossible)
         for key, schedule in schedules.items():
             result[detector, key] = fit_alarm_rule(
@@ -305,10 +277,7 @@ def replay(dataset, rules, schedules, ties, collect_reset=True):
     """
     output = {}
     policies = POLICIES if collect_reset else ("reject",)
-    by_detector = {}
-    for detector, field in DETECTOR_FIELDS.items():
-        if field in dataset:
-            by_detector[detector] = _prefixes(dataset[field])
+    by_detector = {detector: _prefixes(values) for detector, values in detector_arrays(dataset)}
     for (detector, key), rule in rules.items():
         prefix, impossible = by_detector[detector]
         schedule = schedules[key]
@@ -318,6 +287,14 @@ def replay(dataset, rules, schedules, ties, collect_reset=True):
                 reset=policy == "reset", impossible=impossible,
             )
     return output
+
+
+def first_events(alarm, declaration, budget):
+    """Mark which event came first within the budget, giving Bob ties."""
+    return (
+        (alarm <= budget) & (alarm <= declaration),
+        (declaration <= budget) & (declaration < alarm),
+    )
 
 
 def _event_masks(dataset, result, schedule):
@@ -330,16 +307,13 @@ def _event_masks(dataset, result, schedule):
         raise ValueError("attack outcome fields and replay trial counts differ")
     cap_time = schedule.budget
     declared_time = declaration * CHECKS_PER_ATTEMPT if schedule.unit == "checks" else declaration
-    bob_first = (result.first_alarm <= cap_time) & (result.first_alarm <= declared_time)
-    eve_first = (declared_time <= cap_time) & (declared_time < result.first_alarm)
-    correct = eve_first & (guess == secret)
-    incorrect = eve_first & ~correct
-    declared_correct = (declared_time <= cap_time) & (guess == secret)
+    bob_first, eve_first = first_events(result.first_alarm, declared_time, cap_time)
+    correct_guess = guess == secret
     outcomes = {
         "bob_alarm_first": bob_first,
         "any_alarm_count": result.first_alarm <= schedule.budget,
-        "correct_recovery": correct,
-        "incorrect_recovery": incorrect,
+        "correct_recovery": eve_first & correct_guess,
+        "incorrect_recovery": eve_first & ~correct_guess,
         "reached_cap": ~(bob_first | eve_first),
     }
     # The simulator exposes Bob's decoded-key agreement only at the complete
@@ -349,7 +323,7 @@ def _event_masks(dataset, result, schedule):
         accepted = ~result.rejected & agrees
         outcomes.update(
             accepted=accepted,
-            exposed=accepted & declared_correct,
+            exposed=accepted & (declared_time <= cap_time) & correct_guess,
             final_key_agreement_count=agrees,
         )
     else:
@@ -357,24 +331,27 @@ def _event_masks(dataset, result, schedule):
     return outcomes
 
 
+def mean_attempt_costs(completed, block_qubits):
+    """Count checks and qubits sent on both legs of complete attempts."""
+    checks = _checks_per_attempt(block_qubits)
+    transmissions = 2 * (4 + checks)
+    return float(np.mean(completed * checks)), float(np.mean(completed * transmissions))
+
+
 def _costs(result, schedule, block_qubits, policy):
     # A reset continues the physical exchange.  Only the reject policy stops
     # at its first alarm; all other sessions reach the schedule cap.
     stopping = result.first_alarm if policy == "reject" else schedule.budget
     completed = np.where(result.rejected, stopping, schedule.budget)
-    if schedule.unit == "checks":
-        checks = completed
-        checks_per_block = block_qubits // 2
-        if checks_per_block < 1:
-            raise ValueError("check-unit schedules require blocks of at least two qubits")
-        transmissions = (
-            (completed + checks_per_block - 1) // checks_per_block
-        ) * block_qubits * 2
-    else:
-        checks_per_attempt = _checks_per_attempt(block_qubits)
-        checks = checks_per_attempt * completed
-        transmissions = 2 * (4 + checks_per_attempt) * completed
-    return float(np.mean(checks)), float(np.mean(transmissions))
+    if schedule.unit != "checks":
+        return mean_attempt_costs(completed, block_qubits)
+    checks_per_block = block_qubits // 2
+    if checks_per_block < 1:
+        raise ValueError("check-unit schedules require blocks of at least two qubits")
+    transmissions = (
+        (completed + checks_per_block - 1) // checks_per_block
+    ) * block_qubits * 2
+    return float(np.mean(completed)), float(np.mean(transmissions))
 
 
 def _row_prefix(base, key, schedules, fit_trials):

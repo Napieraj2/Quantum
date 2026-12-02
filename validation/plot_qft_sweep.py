@@ -26,9 +26,7 @@ DETECTORS = (
 )
 SHORT = dict(zip(DETECTORS, ("Pooled errors", "Joint surprisal", "Prepared-state errors")))
 COLORS = dict(zip(DETECTORS, ("#176B87", "#BD501F", "#2F7556")))
-MODES = ("ideal", "hardware_informed")
-MODE_MARKER = {"ideal": "o", "hardware_informed": "s"}
-MODE_COLORS = ("#56616B", "#176B87")
+MODE_STYLES = (("ideal", "o", "#56616B"), ("hardware_informed", "s", "#176B87"))
 
 
 def parse_args():
@@ -45,15 +43,14 @@ def load_tables(folder):
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     tables = {name: pd.read_csv(folder / f"{name}.csv.gz")
               for name in ("summary", "paired")}
+    common = {"study", "attempts", "fit_trials", "cohort", "detector", "schedule",
+              "policy", "trials", "setting_id"}
     required = {
-        "summary": {"study", "attempts", "fit_trials", "cohort", "mode", "detector",
-                    "schedule", "policy", "trials", "noise_trials", "noise_alarm_count",
-                    "retained_check_budget", "correct_recovery", "setting_id",
+        "summary": common | {"mode", "noise_trials", "noise_alarm_count",
+                    "retained_check_budget", "correct_recovery",
                     "block_qubits", "q_z", "q_x", "noise_name",
                     "intercept_probability", "redraw_probability"},
-        "paired": {"study", "attempts", "fit_trials", "cohort", "detector", "schedule",
-                   "policy", "trials", "correct_recovery_ideal_only",
-                   "correct_recovery_hardware_only", "setting_id"},
+        "paired": common | {"correct_recovery_ideal_only", "correct_recovery_hardware_only"},
     }
     for name, frame in tables.items():
         missing = required[name] - set(frame)
@@ -64,14 +61,9 @@ def load_tables(folder):
     return tables["summary"], tables["paired"], manifest
 
 
-def pick(frame, studies, attempts=None, fit=None, cohort=None, schedule=MAIN, policy="reject"):
-    studies = (studies,) if isinstance(studies, str) else studies
-    keep = frame.study.isin(studies)
-    for column, value in (("attempts", attempts), ("fit_trials", fit), ("cohort", cohort),
-                          ("schedule", schedule), ("policy", policy)):
-        if value is not None:
-            keep &= frame[column].eq(value)
-    return frame.loc[keep].copy()
+def proposal_rows(frame):
+    return frame[frame.study.eq("proposal") & frame.cohort.eq("screen")
+                 & frame.schedule.eq(MAIN) & frame.policy.eq("reject")]
 
 
 def backend_labels(manifest):
@@ -82,23 +74,23 @@ def backend_labels(manifest):
                    "hardware_informed": f"{short}-informed assignment"}
 
 
-def one_value(frame, column):
-    values = frame[column].dropna().unique()
-    if len(values) != 1:
-        raise ValueError(f"projection requires one {column}, found {list(values)}")
-    return values[0]
-
-
-def matched_paired(summary, paired):
-    setting_ids = set(summary.setting_id.unique())
-    paired = paired[paired.setting_id.isin(setting_ids)].copy()
-    if set(paired.setting_id.unique()) != setting_ids:
+def proposal_comparison(summary, paired):
+    data = proposal_rows(summary)
+    if data.empty:
+        raise ValueError("proposal endpoint rows are missing")
+    attempts = data.attempts.max()
+    data = data[data.attempts.eq(attempts)]
+    fit = data.fit_trials.max()
+    if pd.isna(fit):
+        raise ValueError("projection requires one fit_trials, found []")
+    data = data[data.fit_trials.eq(fit)]
+    setting_ids = set(data.setting_id)
+    paired = proposal_rows(paired)
+    paired = paired[paired.attempts.eq(attempts) & paired.fit_trials.eq(fit)
+                    & paired.setting_id.isin(setting_ids)]
+    if set(paired.setting_id) != setting_ids:
         raise ValueError("summary and paired projections do not contain the same setting IDs")
-    return paired
-
-
-def latest_fit(frame):
-    return frame[frame.fit_trials == frame.fit_trials.max()]
+    return data, paired, attempts, fit
 
 
 def count_word(value):
@@ -130,21 +122,8 @@ def percent(axis, maximum):
     axis.yaxis.set_major_formatter(PercentFormatter(1, decimals=decimals))
 
 
-def save(fig, folder, name):
-    path = folder / name
-    fig.savefig(path, dpi=180, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    return path
-
-
 def proposal_figure(summary, paired, out, manifest):
-    projection = pick(summary, "proposal", cohort="screen")
-    if projection.empty:
-        raise ValueError("proposal endpoint rows are missing")
-    attempts = projection.attempts.max()
-    data = latest_fit(projection[projection.attempts == attempts])
-    fit = one_value(data, "fit_trials")
-    paired = matched_paired(data, pick(paired, "proposal", attempts, fit, "screen"))
+    data, paired, attempts, fit = proposal_comparison(summary, paired)
     backend, mode_label = backend_labels(manifest)
     target = float(manifest["any_alarm_target"])
     table = rates(data, ["detector", "mode", "intercept_probability"], "correct_recovery")
@@ -154,6 +133,8 @@ def proposal_figure(summary, paired, out, manifest):
     pair["delta"] = (pair.fez - pair.ideal) / pair.trials
     fs = sorted(table.intercept_probability.unique())
     x = np.arange(len(fs))
+    intercept_axis = dict(xticks=x, xticklabels=[f"{100*f:g}%" for f in fs],
+                          xlabel="Per-Eve interception probability")
     fig = plt.figure(figsize=(11.5, 6.3), constrained_layout=True)
     grid = fig.add_gridspec(2, 3, height_ratios=(1.45, 1))
     tops = [fig.add_subplot(grid[0, i]) for i in range(3)]
@@ -161,18 +142,18 @@ def proposal_figure(summary, paired, out, manifest):
     upper = table.hi.max()
     for axis, detector in zip(tops, DETECTORS):
         block = table[table.detector == detector]
-        for mode, offset, color in zip(MODES, (-.06, .06), MODE_COLORS):
+        nz = []
+        for (mode, marker, color), offset in zip(MODE_STYLES, (-.06, .06)):
             rows = block[block["mode"] == mode].set_index("intercept_probability").reindex(fs)
             y = rows.rate.to_numpy()
-            axis.errorbar(x + offset, y, yerr=[y-rows.lo, rows.hi-y], fmt=MODE_MARKER[mode],
+            axis.errorbar(x + offset, y, yerr=[y-rows.lo, rows.hi-y], fmt=marker,
                           color=color, capsize=2, label=mode_label[mode])
             for xx, yy, count in zip(x + offset, y, rows.events):
                 axis.annotate(f"{int(count)}", (xx, yy), xytext=(0, 5 if offset > 0 else 14),
                               textcoords="offset points", ha="center", va="bottom", fontsize=7, color=color)
-        nz = [f"{('Ideal' if m == 'ideal' else backend)} {int(block[block['mode']==m].nonzero.sum())}/"
-              f"{int(block[block['mode']==m].cells.sum())}" for m in MODES]
-        axis.set(xticks=x, xticklabels=[f"{100*f:g}%" for f in fs],
-                 xlabel="Per-Eve interception probability", ylim=(0, upper*1.25))
+            endpoint = "Ideal" if mode == "ideal" else backend
+            nz.append(f"{endpoint} {int(rows.nonzero.sum())}/{int(rows.cells.sum())}")
+        axis.set(**intercept_axis, ylim=(0, upper*1.25))
         axis.set_title(f"{SHORT[detector]}\nSettings with recovery · {' · '.join(nz)}", fontsize=9.5)
         percent(axis, maximum=upper)
     tops[0].set_ylabel("Correct recovery / attacked trials")
@@ -186,8 +167,7 @@ def proposal_figure(summary, paired, out, manifest):
                                      textcoords="offset points", ha="center", fontsize=7)
     paired_axis.axhline(0, color="#56616B", lw=.8)
     paired_axis.set(title=f"Paired recoveries · ideal-only | {backend}-only",
-                    ylabel=f"({backend}-only − ideal-only) / trials", xticks=x,
-                    xticklabels=[f"{100*f:g}%" for f in fs], xlabel="Per-Eve interception probability")
+                    ylabel=f"({backend}-only − ideal-only) / trials", **intercept_axis)
     percent(paired_axis, maximum=max(abs(pair.delta).max(), 1e-6))
     paired_axis.legend(ncol=3, fontsize=7)
     calibration_keys = ["block_qubits", "attempts", "q_z", "q_x", "detector", "mode",
@@ -196,11 +176,11 @@ def proposal_figure(summary, paired, out, manifest):
     calibration = data.drop_duplicates(calibration_keys).copy()
     calibration["false_alarm"] = calibration.noise_alarm_count / calibration.noise_trials
     for i, detector in enumerate(DETECTORS):
-        for mode, offset, color in zip(MODES, (-.10, .10), MODE_COLORS):
+        for (mode, marker, color), offset in zip(MODE_STYLES, (-.10, .10)):
             values = calibration[(calibration.detector == detector)
                                  & (calibration["mode"] == mode)].false_alarm
             false_axis.vlines(i+offset, values.min(), values.max(), color=color, lw=2)
-            false_axis.plot(i+offset, values.median(), MODE_MARKER[mode], color=color)
+            false_axis.plot(i+offset, values.median(), marker, color=color)
     false_axis.axhline(target, color="#BD501F", ls="--", lw=1,
                        label=f"{100*target:g}% target")
     false_axis.set(title="Held-out false-alarm range\nunique calibration groups",
@@ -219,7 +199,10 @@ def proposal_figure(summary, paired, out, manifest):
     fig.suptitle("Recovery and false alarms across the proposal grid",
                  fontsize=14, weight="bold", y=1.02)
     fig.text(.5, -.02, caption, ha="center", fontsize=8)
-    return save(fig, out, "proposal_recovery_readout.png")
+    path = out / "proposal_recovery_readout.png"
+    fig.savefig(path, dpi=180, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return path
 
 
 def main():

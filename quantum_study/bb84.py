@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
+from .alarm_statistics import randomized_cutoff, standardize
+
 
 # Proposal §2 refers to Napieraj and Chuang (2026), Detecting Patient Attacks
 # on a Repeated Secret. Linked paper references are in BB84.ipynb#references.
@@ -140,15 +142,6 @@ def detector_scores(counts, errors, fitted_baseline):
     return np.column_stack((errors.sum(1) / counts.sum(1), basis_score, state_score))
 
 
-# Proposal §2 sets the false-alarm target. The simulation randomizes ties.
-def _cutoffs(null_scores, target):
-    rank = int(np.ceil((1 - target) * len(null_scores))) - 1
-    cutoffs = np.partition(null_scores, rank, axis=0)[rank]
-    above = (null_scores > cutoffs).mean(0)
-    tied = (null_scores == cutoffs).mean(0)
-    return cutoffs, np.clip((target - above) / tied, 0.0, 1.0)
-
-
 # Wilson (1927, pp. 209–212) gives this binomial score interval.
 def _wilson(events, trials):
     rate, z = events / trials, 1.959963984540054
@@ -218,12 +211,8 @@ def _fits(rng, true_rates, config):
 
 # Proposal §2 compares noise-only trials with different interception rates and bases.
 def _scenarios(config):
-    return [(0.0, 0.5, False)] + [
-        (fraction, eve_p_z, True)
-        for fraction, eve_p_z in product(
-            config.intercept_fractions, config.eve_z_probabilities
-        )
-    ]
+    attacks = product(config.intercept_fractions, config.eve_z_probabilities)
+    return [(0.0, 0.5, False)] + [(*setting, True) for setting in attacks]
 
 
 # Proposal §2 asks for one decision at the full budget and independent noise-only cutoffs.
@@ -254,39 +243,21 @@ def summarize_calibration(results):
 
 # Accumulate checks so the final-only mode is the one-look special case.
 def _sample_looks(rng, looks, fraction, eve_p_z, *, trials, baseline):
-    counts = np.zeros((trials, 4), dtype=int)
-    errors = np.zeros_like(counts)
-    count_looks, error_looks, previous = [], [], 0
-    for look in looks:
-        increment = sample_checks(
-            rng, fraction, eve_p_z, retained_checks=int(look - previous),
+    increments = [
+        sample_checks(
+            rng, fraction, eve_p_z, retained_checks=int(increment),
             trials=trials, baseline=baseline,
         )
-        counts += increment[0]
-        errors += increment[1]
-        count_looks.append(counts.copy())
-        error_looks.append(errors.copy())
-        previous = look
-    return np.stack(count_looks, 1), np.stack(error_looks, 1)
+        for increment in np.diff(looks, prepend=0)
+    ]
+    return tuple(np.stack(values, 1).cumsum(1) for values in zip(*increments))
 
 
 # Apply the proposal §2 scores separately at each scheduled decision.
 def _scores_at_looks(counts, errors, fitted):
-    return np.stack([
-        detector_scores(counts[:, look], errors[:, look], fitted)
-        for look in range(counts.shape[1])
-    ], 1)
-
-
-# Project implementation for comparing proposal §2 scores across check counts.
-def _standardize(scores, centers, scales):
-    delta = scores - centers
-    standardized = np.zeros_like(delta, dtype=float)
-    np.divide(delta, scales, out=standardized, where=scales > 0)
-    zero = np.broadcast_to(scales == 0, delta.shape)
-    standardized[zero & (delta > 0)] = np.inf
-    standardized[zero & (delta < 0)] = -np.inf
-    return standardized
+    return detector_scores(
+        counts.reshape(-1, 4), errors.reshape(-1, 4), fitted,
+    ).reshape(*counts.shape[:2], len(DETECTORS))
 
 
 # Project implementation. The moments from _normal_moments set the scale at each decision.
@@ -323,7 +294,7 @@ def _run(config, cumulative):
                 np.ceil(budget * np.asarray(config.look_fractions)).astype(int)
                 if cumulative else np.array([budget])
             )
-            look_counts = tuple(map(int, looks))
+            look_fields = {"look_counts": tuple(map(int, looks))} if cumulative else {}
             cutoff_data = _sample_looks(
                 cutoff_rng, looks, 0, 0.5,
                 trials=cutoff_trials, baseline=true_rates,
@@ -333,10 +304,12 @@ def _run(config, cumulative):
                 scores = _scores_at_looks(*cutoff_data, fit)
                 if cumulative:
                     centers, scales = _null_standardization(looks, fit)
-                    scores = _standardize(scores, centers, scales)
+                    scores = standardize(scores, centers, scales)
                 else:
                     centers = scales = None
-                cutoffs, ties = _cutoffs(scores.max(1), config.target_false_alarm)
+                cutoffs, ties = randomized_cutoff(
+                    scores.max(1), config.target_false_alarm,
+                )
                 rules.append((centers, scales, cutoffs, ties))
 
             for fraction, eve_p_z, is_attack in scenarios:
@@ -350,7 +323,7 @@ def _run(config, cumulative):
                     centers, scales, cutoffs, ties = rule
                     scores = _scores_at_looks(*data, fit)
                     if cumulative:
-                        scores = _standardize(scores, centers, scales)
+                        scores = standardize(scores, centers, scales)
                     else:
                         means, deviations = _normal_moments(
                             budget, true_rates, fraction, eve_p_z, fit
@@ -367,35 +340,29 @@ def _run(config, cumulative):
                         "noise_profile": noise, "q_z": q_z, "q_x": q_x,
                         "target_false_alarm": config.target_false_alarm,
                         "retained_checks": budget,
-                    }
-                    if cumulative:
-                        base["look_counts"] = look_counts
-                    base.update({
+                        **look_fields,
                         "calibration_trials_per_state": size, "baseline_fit": fit_id,
-                    })
-                    if not cumulative:
-                        base.update({
+                        **({
                             "qhat_z0": fit[0], "qhat_z1": fit[1],
                             "qhat_x_plus": fit[2], "qhat_x_minus": fit[3],
-                        })
-                    base.update({
+                        } if not cumulative else {}),
                         "intercept_fraction": fraction, "eve_p_z": eve_p_z,
                         "is_attack": is_attack,
-                    })
+                    }
                     for index, detector in enumerate(DETECTORS):
-                        row = base.copy()
-                        row.update({
+                        rows.append({
+                            **base,
                             "detector": detector,
                             "alarm_count": events[index], "trials": evaluation_trials,
+                            "any_alarm_rate" if cumulative else "alarm_rate": (
+                                events[index] / evaluation_trials
+                            ),
+                            **({"normal_approximation": approximation[index]}
+                               if not cumulative else {}),
+                            "lower_95": lower[index], "upper_95": upper[index],
+                            "maximum_cutoff" if cumulative else "cutoff": cutoffs[index],
+                            "cutoff_tie_probability": ties[index],
                         })
-                        rate = events[index] / evaluation_trials
-                        row["any_alarm_rate" if cumulative else "alarm_rate"] = rate
-                        if not cumulative:
-                            row["normal_approximation"] = approximation[index]
-                        row.update({"lower_95": lower[index], "upper_95": upper[index]})
-                        row["maximum_cutoff" if cumulative else "cutoff"] = cutoffs[index]
-                        row["cutoff_tie_probability"] = ties[index]
-                        rows.append(row)
     return pd.DataFrame(rows)
 
 
@@ -407,11 +374,8 @@ def run_cumulative(config):
 
 # Project display helper for the settings chosen in BB84.ipynb#configuration.
 def _selected(results, profile, calibration_size, fit, eve_p_z):
-    if (
-        profile not in set(results["noise_profile"])
-        and profile in _PROFILE_ALIASES
-    ):
-        profile = _PROFILE_ALIASES[profile]
+    if profile not in set(results["noise_profile"]):
+        profile = _PROFILE_ALIASES.get(profile, profile)
     selected = results[
         results["noise_profile"].eq(profile)
         & results["calibration_trials_per_state"].eq(calibration_size)

@@ -31,30 +31,29 @@ POLICIES = (
 def load_results():
     with ZipFile(BUNDLE) as archive, archive.open("bb84_settings.csv") as source:
         results = pd.read_csv(source)
+    is_attack = results["is_attack"]
     selected = results[
         results["noise_profile"].eq("Erven reference")
         & results["retained_checks"].eq(100)
         & results["calibration_trials_per_state"].eq(10_000)
         & results["look_policy"].isin([policy[0] for policy in POLICIES])
         & (
-            (~results["is_attack"] & results["intercept_fraction"].eq(0))
+            (~is_attack & results["intercept_fraction"].eq(0))
             | (
-                results["is_attack"]
-                & results["intercept_fraction"].eq(0.025)
+                is_attack & results["intercept_fraction"].eq(0.025)
                 & results["eve_p_z"].isin((0.1, 0.5, 0.9))
             )
         )
     ].copy()
-    expected = {
+    for column, values in {
         "look_policy": {"terminal", "cumulative"},
         "baseline_fit": {1, 2, 3, 4},
         "detector": set(DETECTORS),
-    }
-    for column, values in expected.items():
+    }.items():
         if set(selected[column]) != values:
             raise ValueError(f"Unexpected {column} values in the saved sweep")
-    attacked, noise = selected[selected["is_attack"]], selected[~selected["is_attack"]]
-    if len(attacked) != 72 or len(noise) != 24:
+    attacked = selected[selected["is_attack"]]
+    if len(selected) != 96 or len(attacked) != 72:
         raise ValueError("The saved sweep does not contain the expected fitted-baseline rows")
     if set(attacked["eve_p_z"]) != {0.1, 0.5, 0.9}:
         raise ValueError("The saved sweep does not contain the expected Eve basis biases")
@@ -79,14 +78,13 @@ def main():
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9.5})
     results = load_results()
     figure, axes = plt.subplots(1, 2, figsize=(9.4, 4.9), sharey=True)
-    handles = []
     for axis, (policy, title, trials) in zip(axes, POLICIES):
         attack, noise = summarize(results, policy)
         for detector, color, marker, linestyle in zip(
-            DETECTORS, COLORS, MARKERS, LINESTYLES
+            DETECTORS, COLORS, MARKERS, LINESTYLES,
         ):
             curve = attack.xs(detector, level="detector").sort_index()
-            handle = axis.errorbar(
+            axis.errorbar(
                 curve.index,
                 curve["mean"],
                 yerr=[curve["mean"] - curve["min"], curve["max"] - curve["mean"]],
@@ -98,16 +96,13 @@ def main():
                 capsize=3,
                 label=detector,
             )
-            if axis is axes[0]:
-                handles.append(handle)
         axis.axhline(0.05, color="0.35", linewidth=1, linestyle=(0, (2, 2)))
         axis.text(0.95, 0.053, "5% target", ha="right", va="bottom",
                   color="0.35", fontsize=7.8)
         axis.set_title(f"{title}\n{trials:,} held-out trials per fit", fontsize=10.5)
         axis.set_xlabel("Eve's Z-basis probability, P(Z)")
         axis.set_xticks((0.1, 0.5, 0.9), ("10%", "50%", "90%"))
-        axis.set_xlim(0.04, 0.96)
-        axis.set_ylim(0, 0.40)
+        axis.set(xlim=(0.04, 0.96), ylim=(0, 0.40))
         axis.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
         axis.grid(axis="y", alpha=0.22)
         rates = "  ·  ".join(
@@ -128,8 +123,8 @@ def main():
         "four independently fitted 10,000-trial/state baselines",
         ha="center", fontsize=9.5,
     )
-    figure.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.90),
-                  ncol=3, frameon=False)
+    figure.legend(handles=axes[0].get_legend_handles_labels()[0], loc="upper center",
+                  bbox_to_anchor=(0.5, 0.90), ncol=3, frameon=False)
     figure.text(
         0.5, 0.015,
         "Points are means across four fits. Whiskers span the fit-to-fit range. "

@@ -66,15 +66,13 @@ def _paths(setting, name, purpose, trials, readout, *, attack=False, seed=MAIN_S
     for paths in simulated.values():
         if attack:
             paths.pop("posterior")
-            paths["declaration"] = declaration
-            paths["guess"] = guess
+            paths.update(declaration=declaration, guess=guess)
         if setting.study == "proposal":
-            for name, increments in (
-                ("check_errors", "check_error_increments"),
-                ("joint_score", "joint_score_increments"),
-                ("prepared_state_score", "prepared_state_score_increments"),
-            ):
-                paths[name] = paths.pop(increments)
+            paths.update(
+                check_errors=paths.pop("check_error_increments"),
+                joint_score=paths.pop("joint_score_increments"),
+                prepared_state_score=paths.pop("prepared_state_score_increments"),
+            )
     return simulated
 
 
@@ -163,13 +161,12 @@ def _replay(setting, name, purpose, data, fit_plans):
             for key, first in schedules.items()
         }
     ties = scoring.make_tie_draws(trials, schedules, _stable_seed(MAIN_SEED, name, f"{purpose}-ties"))
-    replays = {
+    return schedules, {
         size: {mode: scoring.replay(data[mode], rules[mode], schedules, ties,
                                    collect_reset=setting.study in ("stress", "mixed"))
                for mode in MODES}
         for size, rules in fit_plans.items()
     }
-    return schedules, replays
 
 
 def _score_attack(setting, paths, fit_plans, holdout):
@@ -220,8 +217,8 @@ def _manifest(settings, readout, baseline, *, baseline_path=BASELINE,
         "versions": {"python": python_version(), "numpy": np.__version__,
                      "scipy": scipy.__version__, "pandas": pd.__version__},
         "source_sha256": {name: sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-                          for name in ("qft_exchange.py", "qft_study.py", "qft_sweep_grid.py",
-                                       "qft_sweep.py", "qft_sweep_scoring.py")},
+                          for name in ("alarm_statistics.py", "qft_exchange.py", "qft_study.py",
+                                       "qft_sweep_grid.py", "qft_sweep.py", "qft_sweep_scoring.py")},
         "calibration_groups": len(group_settings(settings)),
         "physical_settings": len(settings),
         "readout_modes": MODES,
@@ -259,8 +256,7 @@ def _group_run(name, settings, readout, work, deadline, target_false_alarm):
             break
         result = {name: [] for name in RESULT_TABLES}
         for cohort, trial_paths in _attack_paths(setting, readout):
-            scored = _score_attack(setting, trial_paths, fit_plans, holdout)
-            for name, rows in scored.items():
+            for name, rows in _score_attack(setting, trial_paths, fit_plans, holdout).items():
                 result[name].extend({**row, "cohort": cohort} for row in rows)
         _final_write(work / f"{setting.setting_id}.json.gz", result)
         done += 1
@@ -336,8 +332,7 @@ def main():
         # Group timings are measured with the same concurrency as the sweep.
         worker_seconds = [0.0] * args.workers
         for measured in sorted(timings.values(), key=lambda t: t["estimated_group_seconds"], reverse=True):
-            earliest = int(np.argmin(worker_seconds))
-            worker_seconds[earliest] += measured["estimated_group_seconds"]
+            worker_seconds[np.argmin(worker_seconds)] += measured["estimated_group_seconds"]
         estimated = max(worker_seconds) * 1.5
         _final_write(work / "pilot.json", {"groups": timings, "fingerprint": plan_fingerprint,
                                           "seconds": monotonic() - pilot_started,

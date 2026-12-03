@@ -62,7 +62,7 @@ This stress comparison uses two-qubit blocks, the fixed rates adapted from Erven
 
 The schedules differ in both the timing and number of decisions. Each has a separately fitted alarm cutoff. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
 
-The simulator uses **99%** as Eve's default declaration threshold. In the 16-Eve ideal-readout stress case, raising the threshold from 95% to 99.9% lowered correct recoveries before alarm or by the cap from **9,032 to 5,885** of 10,240 sessions. Wrong guesses on full paths also fell, from 266 to 6. The test kept Bob's schedule and calibration fixed. [Threshold results and reproduction](validation/MODEL_NOTES.md#eve-declaration-sensitivity)
+The simulator uses **99%** as Eve's default declaration threshold. With rejection on alarm, raising the threshold from 95% to 99.9% reduced correct recoveries from **9,032 to 5,885** of 10,240 ideal-readout stress sessions. If the exchange continues through the cap regardless of alarm, correct guesses rise from **9,974 to 10,234** and wrong guesses fall from 266 to 6. The test kept Bob's schedule and calibration fixed. [Threshold results and reproduction](validation/MODEL_NOTES.md#eve-declaration-sensitivity)
 
 <a id="qft-alarm-response-results"></a>
 
@@ -156,7 +156,7 @@ Set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook to apply the 
 
 The earlier pooled-detector timing diagnostic uses 16 X-only Eves, 100 attempts, ideal readout, and seed 20261122. **159 of 182** correct recoveries occurred before Bob's first decision. The historical bundle preserves the original QFT runner and the BB84 table read by the plotter. [Timing diagnostic](results/qft_alarm_recovery_timing.png) · [Artifact inventory](validation/SCRIPT_REVIEW.md#proposal-sweep-runner)
 
-The supplemental width comparison varies layout and the number of checks. In the four-Eve confirmation, the small association between prepared-state acceptance and the secret (Cramér's V of 0.060–0.073) remained significant after correction across 12 comparisons. Its practical effect on Eve's recovery remains unestablished. [Block sizes](validation/MODEL_NOTES.md#qft-block-size-comparison) · [Acceptance by secret](validation/MODEL_NOTES.md#qft-acceptance-by-secret)
+The supplemental width comparison varies layout and the number of checks. The small association between prepared-state acceptance and the secret in the four-Eve case (Cramér's V of 0.060–0.073) remained significant after correction across all four confirmation settings. Its practical effect on Eve's recovery remains unestablished. [Block sizes](validation/MODEL_NOTES.md#qft-block-size-comparison) · [Acceptance by secret](validation/MODEL_NOTES.md#qft-acceptance-by-secret)
 
 ## Validation
 

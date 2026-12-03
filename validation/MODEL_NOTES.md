@@ -142,7 +142,7 @@ python -m validation.qft_sweep_uncertainty --fit-trials 1000
 
 The threshold test uses two published confirmation settings. One uses 100 attempts with two Eves whose Z probabilities are 0.1 and 0.9. The other uses 200 attempts with 16 X-only Eves. Both use two-qubit blocks, 2.5% interception per Eve per qubit per leg, fresh bases, and link rates `(0.002, 0.038)`. Bob applies pooled check errors at 25%, 50%, and 100% of the cap and rejects at the first alarm. Each setting uses 10,240 attacked sessions and separately uses 4,096 sessions each for fitting and noise-only evaluation.
 
-The test reruns Eve's stopping and Bob's subsequent observations at 95%, 99%, and 99.9% confidence, holding the noise-only rules fixed within each setting and readout mode. The two-Eve case gives zero declarations at all three thresholds. In the 16-Eve case, ideal-readout correct recoveries before alarm or by the cap fall from 9,032 to 7,800 to 5,885. If the paths instead continue through the cap regardless of Bob's alarm, Eve declares in all 10,240 sessions at each threshold. Wrong declarations on these full paths fall from 266 to 42 to 6. The 99% run reproduces the corresponding published counts. The posterior threshold concerns the modeled secret given Eve's records and assumed rates. A majority-vote comparison would need a rule that translates phase-dependent records into votes and specifies when Eve declares. [Threshold results](results/qft_confidence_sensitivity.csv)
+The test reruns Eve's stopping and Bob's subsequent observations at 95%, 99%, and 99.9% confidence, holding the noise-only rules fixed within each setting and readout mode. The two-Eve case gives zero declarations at all three thresholds. In the 16-Eve ideal-readout case with rejection on alarm, correct recoveries fall from 9,032 to 7,800 to 5,885 and wrong guesses fall from 248 to 32 to 4. When the exchange continues past Bob's alarm, Eve declares by the cap in all 10,240 stress sessions at each threshold. On these full paths, correct guesses rise from 9,974 to 10,198 to 10,234, and wrong guesses fall from 266 to 42 to 6. The 99% run reproduces the corresponding published counts. The posterior threshold concerns the modeled secret given Eve's records and assumed rates. A majority-vote comparison would need a rule that translates phase-dependent records into votes and specifies when Eve declares. [Threshold results](results/qft_confidence_sensitivity.csv)
 
 ```bash
 python validation/qft_confidence_sensitivity.py
@@ -164,35 +164,43 @@ The earlier block-size comparison uses 4,096 trials per batch for each size, a c
 
 ## QFT acceptance by secret
 
-The four-Eve confirmation uses two-qubit blocks, 100 attempts, 2.5% interception
-per Eve per qubit per leg, fresh bases with a 0.1 Z probability, and link rates
-`(q_z, q_x) = (0.038, 0.002)`. Bob checks at attempts 25, 50, and 100. The session
-accepts only if no check raises an alarm and the full keys agree at the end.
-The combined cohort includes 640 attacked sessions per secret, for 10,240 total.
+The sweep designated four confirmation settings. Each combined cohort has
+640 attacked sessions per secret, for 10,240 total. Bob checks at 25%, 50%,
+and 100% of the attempt cap. He accepts if the checks pass and the full keys
+agree at the end.
 
-Pearson tests compare accepted and unaccepted counts across the 16 secrets
-within each fit, readout, and detector. The smallest expected cell count is 9.44.
-The Holm correction covers 12 tests across two cutoff fits, two readout modes,
-and three detectors. The correction allows dependence from reusing sessions.
+The retrospective analysis highlighted the proposal's four-Eve confirmation.
+It uses two-qubit blocks, 100 attempts, 2.5% interception per Eve per qubit
+per leg, fresh bases with a 0.1 Z probability, and link rates
+`(q_z, q_x) = (0.038, 0.002)`. The Holm correction includes all four
+confirmation settings. The proposal setting contributes 12 tests across its
+1,000- and 10,000-session cutoff fits, two readout models, and three detectors.
+The mixed two-Eve setting and the four- and sixteen-Eve X-only stress settings
+each contribute six tests from their 4,096-session cutoff fits.
+
+Each Pearson test compares accepted and unaccepted counts across the 16
+secrets in one setting, fit, readout, and detector. The smallest expected
+cell count across the 30 tests is 6.5. Holm allows dependence from reusing sessions.
 
 | Cutoff fit sessions | Prepared-state readout | Total accepted | Accepted per secret (out of 640) | Cramér's V | Pearson p | Holm-adjusted p |
 |---:|---|---:|---:|---:|---:|---:|
-| 1,000 | Ideal | 1,680 | 81–131 | 0.0608 | 0.000936 | 0.00936 |
-| 10,000 | Ideal | 1,586 | 74–119 | 0.0604 | 0.00111 | 0.0100 |
-| 1,000 | Fez-based | 814 | 36–79 | 0.0672 | 0.0000494 | 0.000543 |
-| 10,000 | Fez-based | 935 | 40–85 | 0.0729 | 0.00000226 | 0.0000272 |
+| 1,000 | Ideal | 1,680 | 81–131 | 0.0608 | 0.000936 | 0.0262 |
+| 10,000 | Ideal | 1,586 | 74–119 | 0.0604 | 0.00111 | 0.0300 |
+| 1,000 | Fez-based | 814 | 36–79 | 0.0672 | 0.0000494 | 0.00143 |
+| 10,000 | Fez-based | 935 | 40–85 | 0.0729 | 0.00000226 | 0.0000679 |
 
-Prepared-state acceptance shows a small overall association with the secret
-under both fits and readout modes (Cramér's V of 0.060–0.073). The observed
-gap between the lowest and highest per-secret acceptance rates ranges from
-6.7 to 7.8 percentage points. The pooled and joint detectors have adjusted
-p-values of at least 0.176. These exploratory results condition on the tested
-setting and fitted cutoffs. Establishing an operational vulnerability would
-require evidence that the association changes Eve's recovery in independent
-settings and a mechanism that explains the acceptance differences. [Archived counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
+Prepared-state acceptance in the proposal setting shows a small overall
+association with the secret under both fits and readout modes (Cramér's V
+of 0.060–0.073). The observed gap between the lowest and highest per-secret
+acceptance rates ranges from 6.7 to 7.8 percentage points. The other 26 tests
+have adjusted p-values of at least 0.572. These exploratory results condition
+on the tested settings and fitted cutoffs. The adjustment covers the
+confirmation family, and the practical effect on Eve's recovery remains
+unestablished. [Archived counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
 
-The command below replays the published seeds for both cutoff fits and checks
-the 10,000-fit counts against the archive. [Audit implementation](qft_sweep_uncertainty.py)
+The command below replays the proposal setting with both published cutoff
+fits, checks the 10,000-fit counts against the archive, and combines the
+1,000-fit counts with the archived counts for all four settings. [Audit implementation](qft_sweep_uncertainty.py)
 
 ```bash
 python -m validation.qft_sweep_uncertainty --acceptance-by-secret

@@ -35,7 +35,7 @@
 \end{center}
 
 \paragraph{Abstract.}
-This study simulates a noisy two-pass quantum Fourier transform (QFT) exchange \cite{papadopoulos} with a repeated four-bit secret. In the 16-Eve stress test, resetting with the same secret raised exposed acceptance to 67.72\% of attacked sessions under ideal readout and 63.93\% under Fez-based readout. Raising Eve's modeled declaration threshold from 95\% to 99.9\% reduced correct recoveries from 9,032 to 5,885 of 10,240 ideal-readout stress sessions. On the equally weighted 100-attempt grid, prepared-state weighting yielded more Eve recoveries under ideal readout. The Fez-based contrasts remained inconclusive. The Fez-based simulation uses independent assignment rates measured on one IBM Fez qubit.
+This study simulates a noisy two-pass quantum Fourier transform (QFT) exchange \cite{papadopoulos} with a repeated four-bit secret. In the 16-Eve stress test, reset with the same secret exposed accepted keys in 67.72\% (ideal) and 63.93\% (Fez-based) of attacked sessions. With rejection on alarm, raising Eve's threshold from 95\% to 99.9\% reduced correct recoveries from 9,032 to 5,885 of 10,240 ideal-readout stress sessions. On the equally weighted 100-attempt grid, prepared-state weighting yielded more Eve recoveries under ideal readout. Fez-based contrasts remained inconclusive. That simulation uses independent assignment rates from one Fez qubit.
 
 \section{Introduction and research question}
 Eavesdroppers can combine observations across retransmissions of a secret \cite{reuse,papadopoulos}. Reference \cite{papadopoulos} describes a two-pass QFT exchange with Bob's private phases and Alice's hidden checks. This study adds fixed Pauli noise to both legs and tracks what a coalition learns about the repeated four-bit secret.
@@ -139,9 +139,9 @@ A repeat of the sweep using the saved Fez counts reproduced all three result tab
 \subsection*{QFT detector comparison}
 The headline comparison uses the initial 1,024 sessions from each of the 1,080 main settings, immediate rejection, and the 10,000-session fits. Table~\ref{tab:qft-detectors} uses only the 400-check rule. Separate final-only and scheduled rules yielded zero recoveries at 20 and 50 checks, and one or two per rule at 100 checks. Each rule and readout model used 1,105,920 attacked sessions.
 
-Under ideal readout, the simultaneous intervals show more Eve recoveries under prepared-state weighting than under either alternative. More recoveries indicate weaker protection by this metric. All Fez-based intervals include zero. The estimates condition on the tested grid and fitted cutoffs.
+Prepared-state weighting yielded more Eve recoveries under ideal readout, indicating weaker protection on this grid. The Fez-based intervals include zero. All comparisons use fitted cutoffs.
 
-In one four-Eve setting, prepared-state acceptance varied by secret after Holm correction across 12 tests. The small association (Cram\'er's \(V=0.060\)--\(0.073\)) has uncertain practical impact.
+The four-Eve case was highlighted retrospectively. Its prepared-state acceptance varied by secret after Holm correction across all four confirmations (30 tests). The association was small (Cram\'er's \(V=0.060\)--\(0.073\)), with uncertain practical impact.
 
 \begin{table}[!htbp]
   \centering
@@ -185,14 +185,14 @@ The stress setting uses two-qubit blocks, pooled check errors, \((q_Z,q_X)=(0.00
 
 \begin{figure}[!htbp]
   \centering
-  \includegraphics[width=.76\linewidth]{../results/qft_alarm_recovery_timing.png}
+  \includegraphics[width=.74\linewidth]{../results/qft_alarm_recovery_timing.png}
   \caption{The figure shows which event occurred first in 1,024 attacked sessions with ideal readout, a 100-attempt cap, and seed 20261122. The dashed lines mark Bob's decisions at attempts 25, 50, and 100. Eve completed 159 of the 182 recoveries before the first decision.}
   \label{fig:timing}
 \end{figure}
 
 \begin{table}[!htbp]
   \centering
-  \caption{Each result uses 10,240 attacked sessions. Correct recoveries count before Bob's alarm or by the cap if no alarm. The threshold runs check at 25\%, 50\%, and 100\% of the cap. The two-Eve case uses the same noise, width, and interception rate, with \(r=(0.1,0.9)\). Eve declares by the cap on every full stress path at all thresholds, regardless of Bob's alarm. The last column counts her wrong declarations on those paths.}
+  \caption{Both panels use 16 Eves, a 200-attempt cap, and 10,240 attacked sessions per result. The schedule panel counts correct recoveries. Rejection counts guesses before the first alarm or by the cap if none. Full paths ignore alarms and are shared across readouts. Threshold runs check at 25\%, 50\%, and 100\% of the cap. The 100-attempt two-Eve case with \(r=(0.1,0.9)\) yielded zero declarations at all thresholds.}
   \label{tab:timing}
   \begin{tabular}{lrr}
     \toprule
@@ -204,15 +204,17 @@ The stress setting uses two-qubit blocks, pooled check errors, \((q_Z,q_X)=(0.00
   \end{tabular}
   \par\smallskip
   \small
-  \begin{tabular}{lrrrr}
+  \begin{tabular}{lrrrrrr}
     \toprule
-    & Two Eves, 100 attempts & \multicolumn{3}{c}{16 \(X\)-only Eves, 200 attempts} \\
-    \cmidrule(lr){2-2}\cmidrule(lr){3-5}
-    Threshold & Correct, either readout & Correct, ideal & Correct, Fez-based & Wrong guesses by cap \\
+    & \multicolumn{4}{c}{Reject at first alarm} & \multicolumn{2}{c}{Full paths through the cap} \\
+    \cmidrule(lr){2-5}\cmidrule(lr){6-7}
+    & \multicolumn{2}{c}{Ideal readout} & \multicolumn{2}{c}{Fez-based readout} & \multicolumn{2}{c}{Both readouts} \\
+    \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+    Threshold & Correct & Wrong & Correct & Wrong & Correct & Wrong \\
     \midrule
-    95\%   & 0 & 9,032 & 9,034 & 266 \\
-    99\%   & 0 & 7,800 & 7,804 & 42 \\
-    99.9\% & 0 & 5,885 & 5,891 & 6 \\
+    95\%   & 9,032 & 248 & 9,034 & 248 & 9,974 & 266 \\
+    99\%   & 7,800 & 32  & 7,804 & 32  & 10,198 & 42 \\
+    99.9\% & 5,885 & 4   & 5,891 & 4   & 10,234 & 6 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -317,7 +319,7 @@ Headline aggregate false alarms ranged from 4.97\% to 5.14\% over 81,920 holdout
 The reference-profile study varied the rates between known values, estimates, and corners of joint 95\% regions \cite{mannalath}. Across tested corners, scheduled BB84 \(U_4\) detection at \(P(Z)=0.1\) ranged from 20.59\% to 32.57\% with 1,000 observations per rate and from 29.26\% to 32.49\% with 10,000. In the ideal QFT confirmation, the prepared-state attack alarm rate ranged from 65.48\% to 67.24\%, with zero recoveries in 4,096 trials.
 
 \subsection*{Alarm timing and acceptance}
-The 99\% default governs Eve's stopping in the model. Higher thresholds reduced correct recoveries under immediate rejection. Wrong guesses also fell on full paths (Table~\ref{tab:timing}). Reset preserved the alarm count and increased exposed acceptance as Alice retained the secret and Eve retained her records (Table~\ref{tab:reset}).
+The 99\% default governs Eve's stopping in the model. A higher threshold reduced correct guesses under rejection on alarm and increased correct guesses on full stress paths (Table~\ref{tab:timing}). Reset preserved the alarm count and increased exposed acceptance as Alice retained the secret and Eve retained her records (Table~\ref{tab:reset}).
 
 \subsection*{Information in Eve's modeled records}
 Let \(K\) be the uniform four-bit secret and \(T_t\) the coalition's records and Alice's check disclosures through attempt \(t\). The exchange continues regardless of alarms, and Eve stops intercepting when she declares the secret. Equation~\eqref{eq:transcript-information} gives the expected entropy reduction for posterior \(p_t\).

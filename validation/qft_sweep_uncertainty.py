@@ -4,8 +4,8 @@ Run from the repository root with python -m validation.qft_sweep_uncertainty.
 Table 1 uses the proposal screen cohort, reject policy, 100 attempts,
 schedule attempt_25_50_100, budget 400 retained checks, and 10,000 fit trials.
 Use --headline-calibration-csv to export the individual noise-only groups.
-Use --acceptance-by-secret to replay both cutoff fits in the four-Eve
-confirmation and test whether acceptance varies with the secret.
+Use --acceptance-by-secret to test whether acceptance varies with the secret
+across all four confirmations and replay both fits for the proposal setting.
 The paired sweep table links readout modes within a detector. It does not
 contain joint outcomes across detectors. Subtract simultaneous marginal
 bounds to cover detector contrasts regardless of that dependence.
@@ -169,11 +169,12 @@ def _holm_adjusted(p_values):
 
 
 def acceptance_by_secret():
-    """Replay the same four-Eve paths with both originally fitted cutoffs."""
+    """Test the confirmation family using archived counts and the additional proposal fit."""
     from quantum_study import qft_sweep as sweep
 
     settings = sweep.build_settings()
-    setting = next(setting for setting in settings if setting.setting_id == ACCEPTANCE_SETTING)
+    confirmations = [setting for setting in settings if setting.confirmation]
+    setting = next(setting for setting in confirmations if setting.setting_id == ACCEPTANCE_SETTING)
     name, reference = next(
         (name, group[0]) for name, group in sweep.group_settings(settings).items() if setting in group
     )
@@ -187,42 +188,60 @@ def acceptance_by_secret():
     paths = next(paths for cohort, paths in sweep._attack_paths(setting, readout) if cohort == "combined")
     schedules, replays = sweep._replay(setting, setting.setting_id, "attack", paths, fits)
 
-    index = ["mode", "detector", "secret"]
-    selection = {
-        "setting_id": setting.setting_id, "cohort": "combined", "policy": "reject",
-        "schedule": ATTEMPT_SCHEDULE, "fit_trials": max(fits),
-    }
+    keys = ["setting_id", "fit_trials", "mode", "detector"]
+    index = [*keys, "secret"]
+    selection = {"cohort": "combined", "policy": "reject", "schedule": ATTEMPT_SCHEDULE}
     archive = pd.read_csv(SUMMARY.with_name("by_secret.csv.gz"),
                           usecols=[*index, *selection, "trials", "accepted"])
     for field, value in selection.items():
         archive = archive.loc[archive[field].eq(value)]
-    archive = archive.set_index(index).sort_index()
+    expected_archive = {
+        (confirmation.setting_id, max(fits) if confirmation.study == "proposal"
+         else max(sweep.EXTENSION_FITS), mode, detector)
+        for confirmation in confirmations for mode in sweep.MODES for detector in DETECTOR_FIELDS
+    }
+    if set(archive[keys].itertuples(index=False, name=None)) != expected_archive:
+        raise ValueError("archive does not contain the planned confirmation comparison cells")
+    archive = archive.set_index(index, verify_integrity=True)[["trials", "accepted"]].sort_index()
 
-    rows = []
+    secret_values = np.arange(16)
+    replay_counts = []
     for size, modes in replays.items():
         for mode, rules in modes.items():
             data = paths[mode]
             secret = data["secret"]
-            totals = np.bincount(secret, minlength=16)
+            totals = np.bincount(secret, minlength=len(secret_values))
             for detector in DETECTOR_FIELDS:
                 result = rules[(detector, ATTEMPT_SCHEDULE, "reject")]
                 mask = sweep.scoring._event_masks(data, result, schedules[ATTEMPT_SCHEDULE])["accepted"]
-                accepted = np.bincount(secret[mask], minlength=16)
-                if size == max(fits):
-                    saved = archive.loc[mode, detector].reindex(range(16))
-                    np.testing.assert_array_equal(totals, saved["trials"])
-                    np.testing.assert_array_equal(accepted, saved["accepted"])
-                statistic, p_value, _, expected = chi2_contingency(
-                    [accepted, totals - accepted], correction=False,
-                )
-                rates = accepted / totals
-                rows.append(dict(
-                    fit_trials=size, mode=mode, detector=detector,
-                    accepted=accepted.sum(), trials=totals.sum(),
-                    min_accepted=accepted.min(), max_accepted=accepted.max(),
-                    min_rate=rates.min(), max_rate=rates.max(), min_expected=expected.min(),
-                    cramers_v=np.sqrt(statistic / totals.sum()), p_value=p_value,
-                ))
+                replay_counts.append(pd.DataFrame({
+                    "setting_id": setting.setting_id, "fit_trials": size, "mode": mode,
+                    "detector": detector, "secret": secret_values, "trials": totals,
+                    "accepted": np.bincount(secret[mask], minlength=len(secret_values)),
+                }))
+    replayed = pd.concat(replay_counts).set_index(index, verify_integrity=True).sort_index()
+    larger_fit = replayed.index.get_level_values("fit_trials") == max(fits)
+    larger_fit_counts = replayed.loc[larger_fit]
+    pd.testing.assert_frame_equal(
+        larger_fit_counts, archive.loc[larger_fit_counts.index], check_dtype=False,
+    )
+    observations = pd.concat([archive, replayed.loc[~larger_fit]])
+
+    rows = []
+    for (setting_id, size, mode, detector), cells in observations.groupby(level=keys):
+        np.testing.assert_array_equal(cells.index.get_level_values("secret"), secret_values)
+        accepted, totals = cells["accepted"].to_numpy(), cells["trials"].to_numpy()
+        statistic, p_value, _, expected = chi2_contingency(
+            [accepted, totals - accepted], correction=False,
+        )
+        rates = accepted / totals
+        rows.append(dict(
+            setting_id=setting_id, fit_trials=size, mode=mode, detector=detector,
+            accepted=accepted.sum(), trials=totals.sum(),
+            min_accepted=accepted.min(), max_accepted=accepted.max(),
+            min_rate=rates.min(), max_rate=rates.max(), min_expected=expected.min(),
+            cramers_v=np.sqrt(statistic / totals.sum()), p_value=p_value,
+        ))
     comparisons = pd.DataFrame(rows)
     comparisons["holm_p_value"] = _holm_adjusted(comparisons["p_value"])
     return comparisons
@@ -269,12 +288,12 @@ def main():
     parser.add_argument("--headline-calibration-csv", type=Path,
                         help="write the headline per-group rates and intervals to this file")
     parser.add_argument("--acceptance-by-secret", action="store_true",
-                        help="replay both cutoff fits for the four-Eve confirmation")
+                        help="test all four confirmations, replaying both proposal cutoff fits")
     args = parser.parse_args()
     if args.acceptance_by_secret:
         comparisons = acceptance_by_secret()
-        print(f"{ACCEPTANCE_SETTING}, combined cohort, reject on alarm, {ATTEMPT_SCHEDULE}.")
-        print("Acceptance counts for the larger fit match the archive for all 16 secrets.")
+        print(f"Four combined confirmations, reject on alarm, {ATTEMPT_SCHEDULE}.")
+        print(f"Both fits replayed for {ACCEPTANCE_SETTING}. The larger fit matches the archive.")
         print(f"Pearson 2×16 tests, Holm-adjusted across {len(comparisons)} comparisons.")
         print(comparisons.to_string(index=False, float_format=lambda value: f"{value:.6g}"))
         return

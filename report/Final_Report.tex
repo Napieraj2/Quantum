@@ -40,7 +40,7 @@ This study tests how Bob's check score affects Eve's recovery of a repeated four
 \section{Introduction and research question}
 Eavesdroppers can combine observations across retransmissions of a secret \cite{reuse,papadopoulos}. Reference \cite{papadopoulos} describes a two-pass QFT exchange with Bob's private phases and Alice's hidden checks. This study adds fixed Pauli noise to both legs and tracks what a coalition learns about the repeated four-bit secret.
 
-The study compares pooled check errors, joint-check surprisal, and prepared-state weighting by how often Eve correctly declares the secret before Bob's first alarm under ideal and Fez-based readout. Stress tests vary when Bob checks and how he responds to an alarm. A BB84 control tests how Eve's basis preference affects detection under asymmetric noise \cite{lo,lee}.
+Does the way Bob scores the checks change how often Eve recovers the secret before he raises an alarm? Table~\ref{tab:qft-detectors} compares the three scores under ideal and Fez-based readout. The stress tests vary when Bob checks and how he responds. A separate BB84 control tests how Eve's basis preference affects detection under asymmetric noise \cite{lo,lee}.
 
 \section{Background}
 \subsection*{Two-pass QFT encoding}
@@ -132,14 +132,14 @@ Each of 1,251 settings starts with 1,024 attacked sessions split evenly across t
 
 The threshold test reruns the two- and sixteen-Eve cases in Table~\ref{tab:timing} at 95\%, 99\%, and 99.9\%. Each threshold changes Eve's stopping and Bob's subsequent scores. The schedule and 4,096-session noise-only fit stay fixed within each case.
 
-A repeat of the sweep using the saved Fez counts reproduced all three result tables. The \href{https://github.com/Napieraj2/Quantum/tree/3029e67eff667221a56d6479eba96d2e5bd025e4}{source snapshot} preserves the implementation used for the rerun.
+A repeat of the sweep using the saved Fez counts reproduced all three result tables. The rerun used source snapshot \texttt{3029e67}.
 
 \clearpage
 \section{Results}
 \subsection*{QFT detector comparison}
 The known-rate benchmark (Table~\ref{tab:qft-detectors}) gives Bob the simulated link rates and fits cutoffs on 10,000 noise-only sessions per group. It uses the 400-check rule, immediate rejection, and the first 1,024 attacked sessions per setting. Separate final-only and scheduled rules yielded zero recoveries at 20 and 50 checks and one or two per rule at 100 checks.
 
-On this grid, Eve recovered more often with prepared-state weighting under ideal readout. Fez-based intervals include zero. Held-out false alarms vary by group.
+On this grid, Eve recovered more often with prepared-state weighting under ideal readout. Under Fez-based readout, all three intervals for differences between scores included zero.
 
 The four-Eve case was highlighted retrospectively. Its prepared-state acceptance varied by secret after Holm correction across all four confirmations (30 tests). The association was small (Cram\'er's \(V=0.060\)--\(0.073\)), with uncertain practical impact.
 
@@ -407,7 +407,7 @@ The replay treats Bob's first alarm time or final key agreement as public. For e
 The simulation uses fixed Pauli noise. An end-to-end hardware test would need to exercise both links and characterize correlated errors and variation across jobs. A fresh-secret control at the same check budget would isolate the effect of reuse.
 
 \section{Conclusion}
-Resetting while retaining the four-bit secret was unsafe in the 16-Eve stress test. Exposed acceptance reached 67.72\% of attacked sessions under ideal readout and 63.93\% under Fez-based readout. The ideal-readout recovery contrasts apply to the known-rate grid and fitted rules. Fez-based contrasts remain inconclusive. Accepted-session leakage figures are lower-bound estimates for one fitted setting. Unconditional QKD security requires analysis against a general adversary.
+In the 16-Eve stress test, resetting alarms while reusing the secret raised exposed acceptance to 67.72\% of attacked sessions with ideal readout and 63.93\% with Fez-based readout (Table~\ref{tab:reset}). The ideal-readout comparison applies to the tested grid and fitted rules. The Fez-based intervals leave the ranking uncertain. Accepted-key leakage figures estimate a lower bound for one fitted setting. A general security claim would require a broader adversary model.
 
 \paragraph{Contributions.}
 Andrew Napieraj led circuit implementation, calibration, simulation, and the hardware benchmark.

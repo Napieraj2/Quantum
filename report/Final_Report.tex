@@ -35,7 +35,7 @@
 \end{center}
 
 \paragraph{Abstract.}
-This study simulates a noisy two-pass quantum Fourier transform (QFT) exchange \cite{papadopoulos} with a repeated four-bit secret. On the exploratory 100-attempt grid, Eve recovered the secret before alarm more often under prepared-state weighting than under either alternative with ideal readout. The differences were inconclusive in the Fez-based simulation, which uses independent assignment errors measured on one IBM Fez qubit. In the 16-Eve stress test, clearing alarm evidence while retaining the secret raised exposed acceptance from 4.51\% to 67.72\% of attacked sessions under ideal readout and from 6.19\% to 63.93\% under Fez-based readout.
+This study simulates a noisy two-pass quantum Fourier transform (QFT) exchange \cite{papadopoulos} with a repeated four-bit secret. In the 16-Eve stress test, resetting with the same secret raised exposed acceptance to 67.72\% of attacked sessions under ideal readout and 63.93\% under Fez-based readout. Raising Eve's modeled declaration threshold from 95\% to 99.9\% reduced correct recoveries from 9,032 to 5,885 of 10,240 ideal-readout stress sessions. On the equally weighted 100-attempt grid, prepared-state weighting yielded more Eve recoveries under ideal readout. The Fez-based contrasts remained inconclusive. The Fez-based simulation uses independent assignment rates measured on one IBM Fez qubit.
 
 \section{Introduction and research question}
 Eavesdroppers can combine observations across retransmissions of a secret \cite{reuse,papadopoulos}. Reference \cite{papadopoulos} describes a two-pass QFT exchange with Bob's private phases and Alice's hidden checks. This study adds fixed Pauli noise to both legs and tracks what a coalition learns about the repeated four-bit secret.
@@ -141,7 +141,7 @@ The headline comparison uses the initial 1,024 sessions from each of the 1,080 m
 
 Under ideal readout, the simultaneous intervals show more Eve recoveries under prepared-state weighting than under either alternative. More recoveries indicate weaker protection by this metric. All Fez-based intervals include zero. The estimates condition on the tested grid and fitted cutoffs.
 
-In a separate four-Eve setting, prepared-state acceptance varied by secret at both fit sizes and under both readouts after Holm adjustment across 12 score, readout, and fit-size combinations.
+In one four-Eve setting, prepared-state acceptance varied by secret after Holm correction across 12 tests. The small association (Cram\'er's \(V=0.060\)--\(0.073\)) has uncertain practical impact.
 
 \begin{table}[!htbp]
   \centering
@@ -317,7 +317,7 @@ Headline aggregate false alarms ranged from 4.97\% to 5.14\% over 81,920 holdout
 The reference-profile study varied the rates between known values, estimates, and corners of joint 95\% regions \cite{mannalath}. Across tested corners, scheduled BB84 \(U_4\) detection at \(P(Z)=0.1\) ranged from 20.59\% to 32.57\% with 1,000 observations per rate and from 29.26\% to 32.49\% with 10,000. In the ideal QFT confirmation, the prepared-state attack alarm rate ranged from 65.48\% to 67.24\%, with zero recoveries in 4,096 trials.
 
 \subsection*{Alarm timing and acceptance}
-Table~\ref{tab:timing} varies decision timing and frequency. At fixed times and cutoff, reset sacrifices confidentiality for availability (Table~\ref{tab:reset}). The alarm count stays fixed. Bob accepts more exposed keys because Alice retains the secret and Eve retains her records.
+The 99\% default governs Eve's stopping in the model. Higher thresholds reduced correct recoveries under immediate rejection. Wrong guesses also fell on full paths (Table~\ref{tab:timing}). Reset preserved the alarm count and increased exposed acceptance as Alice retained the secret and Eve retained her records (Table~\ref{tab:reset}).
 
 \subsection*{Information in Eve's modeled records}
 Let \(K\) be the uniform four-bit secret and \(T_t\) the coalition's records and Alice's check disclosures through attempt \(t\). The exchange continues regardless of alarms, and Eve stops intercepting when she declares the secret. Equation~\eqref{eq:transcript-information} gives the expected entropy reduction for posterior \(p_t\).
@@ -368,7 +368,7 @@ The replay treats Bob's first alarm time or final simulated key agreement as pub
 The simulation assumes fixed Pauli noise and in-transit intercept--resend with classical records. An end-to-end hardware test would need to exercise both links and characterize correlated errors and variation across jobs. Comparing against fresh secrets at the same check budget would isolate the effect of reuse.
 
 \section{Conclusion}
-On the exploratory ideal-readout grid, Eve recovered the secret most often under prepared-state weighting. The Fez-based contrasts remain inconclusive. Resetting while retaining the four-bit secret was unsafe in the 16-Eve stress test. Exposed acceptance reached 67.72\% of attacked sessions under ideal readout and 63.93\% under Fez-based readout. The conditional leakage estimates apply to one fitted setting. Unconditional QKD security requires analysis against a general adversary.
+Resetting while retaining the four-bit secret was unsafe in the 16-Eve stress test. Exposed acceptance reached 67.72\% of attacked sessions under ideal readout and 63.93\% under Fez-based readout. The ideal-readout recovery contrasts describe the equally weighted grid and fitted rules. Fez-based contrasts remain inconclusive. The leakage estimates condition on acceptance in one fitted setting. Unconditional QKD security requires analysis against a general adversary.
 
 \paragraph{Contributions.}
 Andrew Napieraj led circuit implementation, calibration, simulation, and the hardware benchmark. Ian Chuang led independent BB84 power and recovery checks and the literature review. Both contributed to the proposal and interpretation.

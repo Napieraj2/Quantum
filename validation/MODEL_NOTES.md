@@ -182,10 +182,14 @@ and three detectors. The correction allows dependence from reusing sessions.
 | 1,000 | Fez-based | 814 | 36–79 | 0.0672 | 0.0000494 | 0.000543 |
 | 10,000 | Fez-based | 935 | 40–85 | 0.0729 | 0.00000226 | 0.0000272 |
 
-The association between the secret and acceptance persists for the prepared-state
-detector under both fits and readout modes. The pooled and joint detectors have
-adjusted p-values of at least 0.176. The exploratory tests apply to this
-selected physical setting and condition on the fitted cutoffs. [Archived counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
+Prepared-state acceptance shows a small overall association with the secret
+under both fits and readout modes (Cramér's V of 0.060–0.073). The observed
+gap between the lowest and highest per-secret acceptance rates ranges from
+6.7 to 7.8 percentage points. The pooled and joint detectors have adjusted
+p-values of at least 0.176. These exploratory results condition on the tested
+setting and fitted cutoffs. Establishing an operational vulnerability would
+require evidence that the association changes Eve's recovery in independent
+settings and a mechanism that explains the acceptance differences. [Archived counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
 
 The command below replays the published seeds for both cutoff fits and checks
 the 10,000-fit counts against the archive. [Audit implementation](qft_sweep_uncertainty.py)

@@ -119,7 +119,7 @@ The default output is the results directory inside the run-specific work directo
 
 The figure holds the asymmetric reference noise rates, **2.5% interception**, and **100 retained checks** fixed. Points average four fits of 10,000 calibration checks per prepared state. Whiskers span the fit-to-fit range on shared evaluation trials. In the separate known-rate calculation at exactly **5.00% false alarms**, weighted detection power is **22.29%** versus **11.97%** for pooled QBER at an Eve Z probability of 0.5. At 0.9, the ordering reverses (**9.96%** weighted and **11.64%** pooled). [Exact BB84 calculation](validation/MODEL_NOTES.md#exact-bb84-power-check) · [Final report](report/Final_Report.pdf)
 
-Regenerate the figure with `python validation/plot_bb84_bias.py`.
+Regenerate the figure with `python validation/plot_bb84_bias.py`. [Saved BB84 settings](results/bb84_proposal_settings.csv.gz)
 
 ### Calibration and signal costs
 
@@ -154,7 +154,7 @@ Set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook to apply the 
 
 ## Earlier QFT studies
 
-The earlier pooled-detector timing diagnostic uses 16 X-only Eves, 100 attempts, ideal readout, and seed 20261122. **159 of 182** correct recoveries occurred before Bob's first decision. The historical bundle preserves the original QFT runner and the BB84 table read by the plotter. [Timing diagnostic](results/qft_alarm_recovery_timing.png) · [Artifact inventory](validation/SCRIPT_REVIEW.md#proposal-sweep-runner)
+The earlier pooled-detector timing diagnostic uses 16 X-only Eves, 100 attempts, ideal readout, and seed 20261122. **159 of 182** correct recoveries occurred before Bob's first decision. [Timing diagnostic](results/qft_alarm_recovery_timing.png) · [Earlier sweep records](validation/SCRIPT_REVIEW.md#earlier-sweep-records)
 
 The supplemental width comparison varies layout and the number of checks. The small association between prepared-state acceptance and the secret in the four-Eve case (Cramér's V of 0.060–0.073) remained significant after correction across all four confirmation settings. Its practical effect on Eve's recovery remains unestablished. [Block sizes](validation/MODEL_NOTES.md#qft-block-size-comparison) · [Acceptance by secret](validation/MODEL_NOTES.md#qft-acceptance-by-secret)
 

@@ -7,7 +7,6 @@ write either variant to a different path.
 
 import argparse
 from pathlib import Path
-from zipfile import ZipFile
 
 import matplotlib
 import pandas as pd
@@ -18,7 +17,7 @@ from matplotlib.ticker import PercentFormatter
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BUNDLE = ROOT / "results" / "proposal_setting_results.zip"
+SETTINGS = ROOT / "results" / "bb84_proposal_settings.csv.gz"
 OUTPUT = ROOT / "results" / "bb84_eve_basis.png"
 REPORT_OUTPUT = ROOT / "report" / "figures" / OUTPUT.name
 DETECTORS = ("Pooled QBER", "Basis U2", "State U4")
@@ -35,8 +34,7 @@ REPORT_TITLES = ("(a) Final decision", "(b) Scheduled decisions")
 
 
 def load_results():
-    with ZipFile(BUNDLE) as archive, archive.open("bb84_settings.csv") as source:
-        results = pd.read_csv(source)
+    results = pd.read_csv(SETTINGS)
     is_attack = results["is_attack"]
     selected = results[
         results["noise_profile"].eq("Erven reference")

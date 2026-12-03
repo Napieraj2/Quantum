@@ -89,15 +89,13 @@ results, dependencies, and source attribution.
 
 For example, 8 exposed keys among 8 acceptances out of 1,024 attacked trials gives **100% exposure among accepted keys** and **0.78% exposed acceptance across all attacked trials**.
 
-The earlier alarm-policy sweep uses `noise_crossing_rate` and `attack_crossing_rate` for the shares of trials with an alarm. `recovered_before_first_crossing` counts trials where Eve recovered before Bob's alarm. [Alarm sweep CSV](../results/qft_alarm_policy_sweep.csv)
-
 ## Reading the results
 
 - **Report.** Tables 1–3 use the paired sweep for QFT recovery, timing, reset outcomes, and transmission costs. [Report](../report/Final_Report.pdf) · [Paired results](../README.md#paired-qft-readout-sweep)
 - **Earlier timing diagnostic.** Use the defaults in `run_qft_alarm_comparison()` with seed `20261122`, 100 attempts, 1,024 sessions, two-qubit blocks, ideal readout, and link rates `(0.002, 0.038)`. Keep the tested coalition sizes in order `(1, 2, 4, 8, 16)` to reproduce the paths. Each Eve uses X only and intercepts 2.5% per qubit per leg. Select the 16-Eve, pooled-error row with decisions at 25, 50, and 100 attempts and rejection on alarm. Of 182 recoveries before alarm, 159 occurred before attempt 25. [Alarm-policy runner](../quantum_study/qft_alarm.py) · [Timing diagnostic](../results/qft_alarm_recovery_timing.png)
 - **BB84.** With uniform Eve bases, sifted attack-only QBER is `f/4`. The project combines background bit flips and attack errors as `q + (1 - 2q) × attack_error`. Equal true rates within each basis make true-rate U2 and U4 coincide. The curves show realized false alarms at zero interception. Wilson intervals describe Monte Carlo uncertainty. The separate calibration analysis applies Bernoulli bounds to the estimated noise rates. [Calibration method](#finite-calibration-and-bb84-stopping-costs)
 - **QFT.** The focused notebook sections use one noise and attack setting with a fixed schedule to show who acts first, accepted-key exposure, and Eve's growing confidence. The false-alarm panel uses separate noise-only trials. The joint detector scores the disclosed check pattern within each block. Eve's probabilities account for Bob's unknown phases and use measurement records from both legs.
-- **QFT cost counts.** The notebook and paired sweep count checks and transmissions until Bob rejects the key or reaches the cap. Under the reset policy, the exchange continues to the cap. The original proposal bundle stops its cost count at the earliest of Bob's alarm, Eve's guess, or the budget. Each qubit sent on either leg counts as one transmission. [Paired sweep](../README.md#paired-qft-readout-sweep) · [Original proposal sweep](../results/proposal_setting_results.zip)
+- **QFT cost counts.** The notebook and paired sweep count checks and transmissions until Bob rejects the key or reaches the cap. Under the reset policy, the exchange continues to the cap. Each qubit sent on either leg counts as one transmission. [Paired sweep](../README.md#paired-qft-readout-sweep)
 
 ## Exact BB84 power check
 

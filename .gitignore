@@ -6,6 +6,8 @@ __pycache__/
 apikey.json
 homework/
 results/gate_runs/
+/validation/results/bb84_ideal_validation.png
+/validation/results/bb84_single_look_power.png
 report/Final_Report.aux
 report/Final_Report.fdb_latexmk
 report/Final_Report.fls

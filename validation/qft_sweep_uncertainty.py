@@ -4,6 +4,8 @@ Run from the repository root with python -m validation.qft_sweep_uncertainty.
 Table 1 uses the proposal screen cohort, reject policy, 100 attempts,
 schedule attempt_25_50_100, budget 400 retained checks, and 10,000 fit trials.
 Use --headline-calibration-csv to export the individual noise-only groups.
+Use --acceptance-by-secret to replay both cutoff fits in the four-Eve
+confirmation and test whether acceptance varies with the secret.
 The paired sweep table links readout modes within a detector. It does not
 contain joint outcomes across detectors. Subtract simultaneous marginal
 bounds to cover detector contrasts regardless of that dependence.
@@ -15,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.stats import beta, binomtest
+from scipy.stats import beta, binomtest, chi2_contingency
 
 from quantum_study.alarm_statistics import bernoulli_interval
 from quantum_study.qft_sweep_scoring import (
@@ -25,6 +27,7 @@ from quantum_study.qft_sweep_scoring import (
 
 SUMMARY = Path(__file__).resolve().parents[1] / "results/qft_readout_sweep/summary.csv.gz"
 ATTEMPT_SCHEDULE = "attempt_25_50_100"
+ACCEPTANCE_SETTING = "setting-43b88d54ed4809511af5"
 TABLE_ONE_FILTER = {
     "study": "proposal", "cohort": "screen", "policy": "reject", "attempts": 100,
     "schedule": ATTEMPT_SCHEDULE, "retained_check_budget": 400, "fit_trials": 10_000,
@@ -153,12 +156,76 @@ def _analyze_rows(rows, fit_trials):
         binomtest(alarms, trials, p=TARGET_FALSE_ALARM).pvalue
         for alarms, trials in zip(counts["noise_alarm_count"], counts["noise_trials"])
     ]
+    counts["holm_p_value"] = _holm_adjusted(counts["p_value"])
     counts = counts.sort_values("p_value", kind="stable").reset_index(drop=True)
-    # Holm controls the familywise error rate even though rules share sessions.
-    counts["holm_p_value"] = np.minimum(
-        1, np.maximum.accumulate(counts["p_value"] * (len(counts) - counts.index)),
-    )
     return margins, contrasts, counts
+
+
+def _holm_adjusted(p_values):
+    """Adjust the familywise error rate even when comparisons share sessions."""
+    ordered = p_values.sort_values(kind="stable")
+    scaled = ordered.to_numpy() * np.arange(len(ordered), 0, -1)
+    return pd.Series(np.minimum(1, np.maximum.accumulate(scaled)), index=ordered.index)
+
+
+def acceptance_by_secret():
+    """Replay the same four-Eve paths with both originally fitted cutoffs."""
+    from quantum_study import qft_sweep as sweep
+
+    settings = sweep.build_settings()
+    setting = next(setting for setting in settings if setting.setting_id == ACCEPTANCE_SETTING)
+    name, reference = next(
+        (name, group[0]) for name, group in sweep.group_settings(settings).items() if setting in group
+    )
+    readout, _ = sweep.load_gate_baseline(sweep.BASELINE)
+    fits = {
+        size: sweep._fit(reference, name, size, sweep._paths(
+            reference, name, f"fit-{size}", size, readout,
+        ))
+        for size in sweep.PROPOSAL_FITS
+    }
+    paths = next(paths for cohort, paths in sweep._attack_paths(setting, readout) if cohort == "combined")
+    schedules, replays = sweep._replay(setting, setting.setting_id, "attack", paths, fits)
+
+    index = ["mode", "detector", "secret"]
+    selection = {
+        "setting_id": setting.setting_id, "cohort": "combined", "policy": "reject",
+        "schedule": ATTEMPT_SCHEDULE, "fit_trials": max(fits),
+    }
+    archive = pd.read_csv(SUMMARY.with_name("by_secret.csv.gz"),
+                          usecols=[*index, *selection, "trials", "accepted"])
+    for field, value in selection.items():
+        archive = archive.loc[archive[field].eq(value)]
+    archive = archive.set_index(index).sort_index()
+
+    rows = []
+    for size, modes in replays.items():
+        for mode, rules in modes.items():
+            data = paths[mode]
+            secret = data["secret"]
+            totals = np.bincount(secret, minlength=16)
+            for detector in DETECTOR_FIELDS:
+                result = rules[(detector, ATTEMPT_SCHEDULE, "reject")]
+                mask = sweep.scoring._event_masks(data, result, schedules[ATTEMPT_SCHEDULE])["accepted"]
+                accepted = np.bincount(secret[mask], minlength=16)
+                if size == max(fits):
+                    saved = archive.loc[mode, detector].reindex(range(16))
+                    np.testing.assert_array_equal(totals, saved["trials"])
+                    np.testing.assert_array_equal(accepted, saved["accepted"])
+                statistic, p_value, _, expected = chi2_contingency(
+                    [accepted, totals - accepted], correction=False,
+                )
+                rates = accepted / totals
+                rows.append(dict(
+                    fit_trials=size, mode=mode, detector=detector,
+                    accepted=accepted.sum(), trials=totals.sum(),
+                    min_accepted=accepted.min(), max_accepted=accepted.max(),
+                    min_rate=rates.min(), max_rate=rates.max(), min_expected=expected.min(),
+                    cramers_v=np.sqrt(statistic / totals.sum()), p_value=p_value,
+                ))
+    comparisons = pd.DataFrame(rows)
+    comparisons["holm_p_value"] = _holm_adjusted(comparisons["p_value"])
+    return comparisons
 
 
 def _exact_interval(counts, trials, tail):
@@ -201,7 +268,16 @@ def main():
     parser.add_argument("--fit-trials", type=int, choices=[1_000, 10_000], default=10_000)
     parser.add_argument("--headline-calibration-csv", type=Path,
                         help="write the headline per-group rates and intervals to this file")
+    parser.add_argument("--acceptance-by-secret", action="store_true",
+                        help="replay both cutoff fits for the four-Eve confirmation")
     args = parser.parse_args()
+    if args.acceptance_by_secret:
+        comparisons = acceptance_by_secret()
+        print(f"{ACCEPTANCE_SETTING}, combined cohort, reject on alarm, {ATTEMPT_SCHEDULE}.")
+        print("Acceptance counts for the larger fit match the archive for all 16 secrets.")
+        print(f"Pearson 2×16 tests, Holm-adjusted across {len(comparisons)} comparisons.")
+        print(comparisons.to_string(index=False, float_format=lambda value: f"{value:.6g}"))
+        return
     rows = _load_summary(args.summary)
     margins, contrasts, calibration = _analyze_rows(rows, args.fit_trials)
     print(f"Proposal screening trials with {args.fit_trials:,} sessions per cutoff fit.")

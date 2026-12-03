@@ -49,7 +49,7 @@ The exploratory comparison weights 1,080 settings equally and uses the initial s
 
 Under ideal readout, prepared-state weighting yielded more Eve recoveries than either alternative, indicating weaker protection on this grid. The simultaneous 95% contrasts include zero under Fez-based readout. The intervals condition on the tested grid and fitted rules. Individual groups had 4.00–6.59% false alarms, and 97 of 120 estimates were within the descriptive 4.5–5.5% band. Two headline rules in the same group exceeded 5% after correction. The focused two-Eve confirmation recorded **0/10,240** recoveries per detector and mode. [Group calibration intervals](validation/results/qft_headline_false_alarms.csv) · [Uncertainty analysis](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
 
-The focused two-Eve replay conditions on Bob's public outcome and uses only Eve's records through the decision. Among accepted sessions, it estimates predictive leakage lower bounds of 0.140 bits under ideal readout and 0.151 bits under Fez-based readout. [Outcome analysis](validation/MODEL_NOTES.md#information-by-public-outcome)
+The focused two-Eve replay conditions on Bob's modeled public outcome and uses Eve's records through the decision. Among accepted sessions, it estimates leakage lower bounds of 0.140 bits under ideal readout and 0.151 bits under Fez-based readout. The bootstrap intervals hold the fitted alarm rules fixed. [Outcome analysis](validation/MODEL_NOTES.md#information-by-public-outcome)
 
 ### Later checks give Eve more time
 
@@ -77,7 +77,7 @@ The same stress setting uses decisions at attempts **50, 100, and 200**. Resetti
 | Fez-based | Reject on alarm | 199 | 199 | 639 | 634 (6.19%) | 261.2 | 1,044.8 |
 | Fez-based | Reset on early alarm | 199 | 55 | 6,573 | 6,546 (63.93%) | 800 | 3,200 |
 
-Discarding alarm evidence while reusing the key raised exposed acceptance from **4.51% to 67.72%** of attacked sessions under ideal readout and from **6.19% to 63.93%** under Fez-based readout. Fewer noise-only sessions ended in rejection, and the number of sessions with any alarm stayed the same. The reset policy trades confidentiality for availability in this stress test. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
+Discarding alarm evidence while reusing the key was unsafe in the 16-Eve stress test. Exposed acceptance rose from **4.51% to 67.72%** of attacked sessions under ideal readout and from **6.19% to 63.93%** under Fez-based readout. Fewer noise-only sessions ended in rejection, and the number of sessions with any alarm stayed the same. [Sweep counts](results/qft_readout_sweep/summary.csv.gz)
 
 <details>
 <summary>Run settings and reproduction</summary>
@@ -156,7 +156,7 @@ Set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook to apply the 
 
 The earlier pooled-detector timing diagnostic uses 16 X-only Eves, 100 attempts, ideal readout, and seed 20261122. **159 of 182** correct recoveries occurred before Bob's first decision. The historical bundle preserves the original QFT runner and the BB84 table read by the plotter. [Timing diagnostic](results/qft_alarm_recovery_timing.png) · [Artifact inventory](validation/SCRIPT_REVIEW.md#proposal-sweep-runner)
 
-The supplemental width comparison varies layout and the number of checks. The separate by-secret analysis examines whether acceptance depends on the repeated value in one confirmation setting. [Block sizes](validation/MODEL_NOTES.md#qft-block-size-comparison) · [Acceptance by secret](validation/MODEL_NOTES.md#qft-acceptance-by-secret)
+The supplemental width comparison varies layout and the number of checks. In the separate four-Eve confirmation, prepared-state acceptance varied across secrets under both readouts and both fit sizes after correcting for 12 comparisons. [Block sizes](validation/MODEL_NOTES.md#qft-block-size-comparison) · [Acceptance by secret](validation/MODEL_NOTES.md#qft-acceptance-by-secret)
 
 ## Validation
 

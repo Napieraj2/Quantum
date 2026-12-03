@@ -164,16 +164,35 @@ The earlier block-size comparison uses 4,096 trials per batch for each size, a c
 
 ## QFT acceptance by secret
 
-One confirmation in the paired sweep balances 640 attacked sessions per secret, for 10,240
-sessions in total. It uses two-qubit blocks, 100 attempts, four Eves with 2.5%
-interception each, Eve's Z probability of 0.1, fresh basis draws, and link rates
-`(q_z, q_x) = (0.038, 0.002)`. Bob checks at attempts 25, 50, and 100 and rejects
-on alarm. The prepared-state detector's observed accepted counts range from
-74 to 119 per secret with ideal readout and from 40 to 85 with Fez-based
-readout. A Pearson test of accepted and unaccepted counts across the 16 secrets
-suggests acceptance varies with the secret in this setting (ideal readout
-`p ≈ 0.0011`, Fez-based `p ≈ 2.3 × 10⁻⁶`). This is an exploratory result
-at a fixed link setting and calibration size of 10,000. [Counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
+The four-Eve confirmation uses two-qubit blocks, 100 attempts, 2.5% interception
+per Eve per qubit per leg, fresh bases with a 0.1 Z probability, and link rates
+`(q_z, q_x) = (0.038, 0.002)`. Bob checks at attempts 25, 50, and 100. The session
+accepts only if no check raises an alarm and the full keys agree at the end.
+The combined cohort includes 640 attacked sessions per secret, for 10,240 total.
+
+Pearson tests compare accepted and unaccepted counts across the 16 secrets
+within each fit, readout, and detector. The smallest expected cell count is 9.44.
+The Holm correction covers 12 tests across two cutoff fits, two readout modes,
+and three detectors. The correction allows dependence from reusing sessions.
+
+| Cutoff fit sessions | Prepared-state readout | Total accepted | Accepted per secret (out of 640) | Cramér's V | Pearson p | Holm-adjusted p |
+|---:|---|---:|---:|---:|---:|---:|
+| 1,000 | Ideal | 1,680 | 81–131 | 0.0608 | 0.000936 | 0.00936 |
+| 10,000 | Ideal | 1,586 | 74–119 | 0.0604 | 0.00111 | 0.0100 |
+| 1,000 | Fez-based | 814 | 36–79 | 0.0672 | 0.0000494 | 0.000543 |
+| 10,000 | Fez-based | 935 | 40–85 | 0.0729 | 0.00000226 | 0.0000272 |
+
+The association between the secret and acceptance persists for the prepared-state
+detector under both fits and readout modes. The pooled and joint detectors have
+adjusted p-values of at least 0.176. The exploratory tests apply to this
+selected physical setting and condition on the fitted cutoffs. [Archived counts by secret](../results/qft_readout_sweep/by_secret.csv.gz)
+
+The command below replays the published seeds for both cutoff fits and checks
+the 10,000-fit counts against the archive. [Audit implementation](qft_sweep_uncertainty.py)
+
+```bash
+python -m validation.qft_sweep_uncertainty --acceptance-by-secret
+```
 
 ## First bounds on Eve's information
 

@@ -186,7 +186,10 @@ The stress setting uses two-qubit blocks, pooled check errors, \((q_Z,q_X)=(0.00
 \begin{figure}[!htbp]
   \centering
   \includegraphics[width=.74\linewidth]{../results/qft_alarm_recovery_timing.png}
-  \caption{The figure shows which event occurred first in 1,024 attacked sessions with ideal readout, a 100-attempt cap, and seed 20261122. The dashed lines mark Bob's decisions at attempts 25, 50, and 100. Eve completed 159 of the 182 recoveries before the first decision.}
+  \caption{Ideal readout, 1,024 attacked sessions, 100 attempts (seed 20261122).
+  Dashed lines mark decisions at 25, 50, and 100. Of 182 recoveries, 159 preceded
+  the first decision. An independent replay confirmed one correct declaration
+  at attempt 15 and acceptance without an alarm.}
   \label{fig:timing}
 \end{figure}
 
@@ -243,18 +246,20 @@ At decisions 50, 100, and 200, reset raised exposed acceptance from 4.51\% to 67
 
 \clearpage
 \subsection*{BB84 control under asymmetric noise}
-The fitted BB84 detectors changed rank with Eve's basis preference (Figure~\ref{fig:bb84}). Table~\ref{tab:bb84-rates} gives their held-out false-alarm rates.
+The detector ranking changes with Eve's basis preference, both in the fitted runs (Figure~\ref{fig:bb84}) and in the exact control at matched false-alarm rates (Table~\ref{tab:bb84-power}).
 
 \begin{figure}[!htbp]
   \centering
-  \includegraphics[width=\linewidth]{bb84_eve_basis.png}
-  \caption{The curves show BB84 alarm rates at 2.5\% interception and \((q_Z,q_X)=(0.002,0.038)\) \cite{erven}. Whiskers span the range across four independent fits of 10,000 checks per state. The line marks the 5\% false-alarm target. As Eve favors \(Z\), her interception causes more errors in Bob's noisier \(X\) basis. At \(P(Z)=0.9\), both weighted detectors alarmed less often than the pooled rule.}
+  \includegraphics[width=.79\linewidth]{bb84_eve_basis.png}
+  \caption{BB84 alarm rates at 2.5\% interception with \((q_Z,q_X)=(0.002,0.038)\) \cite{erven}. Whiskers span four fits of 10,000 checks per state. The dashed line marks the 5\% false-alarm target. At \(P(Z)=0.9\), more errors fall in the noisier \(X\) basis and both weighted detectors alarm less often than the pooled rule.}
   \label{fig:bb84}
 \end{figure}
 
 \begin{table}[!htbp]
   \centering
-  \caption{The table shows held-out false-alarm rates for the fits in Figure~\ref{fig:bb84}. The final-only rule checks at 100 sifted bits and shares 5,000 trials across fits. The scheduled rule checks at 25, 50, and 100 bits and shares 3,000 trials.}
+  \begin{minipage}[t]{.48\linewidth}
+  \centering
+  \caption{Held-out false alarms for Figure~\ref{fig:bb84}. Final-only uses 5,000 shared trials at 100 checks. Scheduled uses 3,000 at checks 25, 50, and 100.}
   \label{tab:bb84-rates}
   \small
   \begin{tabular}{lrr}
@@ -266,25 +271,55 @@ The fitted BB84 detectors changed rank with Eve's basis preference (Figure~\ref{
     \(U_4\)    & 5.24\% & 4.48\% \\
     \bottomrule
   \end{tabular}
-\end{table}
-
-In the separate known-rate control at matched false-alarm rates, weighting increases power for \(r=0.5\), and pooled QBER has higher power for \(r=0.9\) (Table~\ref{tab:bb84-power}). A noise-free control with 400,000 transmissions per intercept fraction reproduced the \(f/4\) prediction in~\eqref{eq:bb84-attack-errors} within 2.13 binomial standard errors.
-
-\begin{table}[!htbp]
+  \end{minipage}\hfill
+  \begin{minipage}[t]{.48\linewidth}
   \centering
-  \caption{The exact BB84 calculation uses one decision, \(f=0.025\), 25 retained bits per state, and known background rates \((0.002,0.038)\). Each rule randomizes at its cutoff to attain a 5.00\% noise-only alarm probability.}
+  \caption{Exact BB84 power with one decision, \(f=0.025\), 25 bits per state, and known rates \((0.002,0.038)\). Randomized cutoffs give 5.00\% false alarms for each rule.}
   \label{tab:bb84-power}
-  \begin{tabular}{lrr}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lrr@{}}
     \toprule
-    Detector & Power at \(r=0.5\) & Power at \(r=0.9\) \\
+    Detector & \(r=0.5\) & \(r=0.9\) \\
     \midrule
     Pooled QBER & 11.97\% & 11.64\% \\
     \(U_2\) and \(U_4\) & 22.29\% & 9.96\% \\
     \bottomrule
   \end{tabular}
+  \end{minipage}
 \end{table}
 
-When Alice and Bob choose bases independently and uniformly, each retained check requires two transmissions on average. A final-only decision at 100 retained checks therefore requires 200 transmissions in expectation. With scheduled decisions, sessions averaged about 195 transmissions under noise alone and 164--191 under interception, depending on the detector and Eve's basis preference.
+A noise-free control matched \(f/4\) within 2.13 binomial standard errors using 400,000 transmissions per interception fraction. With uniform independent bases, 100 retained checks cost 200 transmissions on average. Scheduled decisions used about 195 under noise alone and 164--191 under interception.
+
+\paragraph{Interval-aware calibration.}
+In a separate BB84 experiment, we ran 32 fits at each calibration size
+(1,000 or 10,000 observations per state). We held the nonnegative weights fixed
+and fitted the cutoff at the upper Bernoulli limits~\cite{mannalath}, where
+noise is most likely to trigger an alarm. We allowed 4\% for the noise tail
+and 0.5\% each for calibration and cutoff fitting. For a detector and
+schedule chosen in advance, this caps the chance of any false alarm at the
+25-, 50-, or 100-check decisions at 5\%, averaged over fits and trials
+under stable, independent noise.
+
+The interval-aware \(U_2\) cutoff gave fewer false alarms, missed more
+interceptions, and took about five more checks on average
+(Table~\ref{tab:bb84-calibration}). The supplementary evidence includes
+the runner, seed, and results.
+
+\begin{table}[!htbp]
+  \centering
+  \caption{\(U_2\) results at 10,000 calibration observations per state, 2.5\% interception, and uniform Eve bases. Mean checks exclude calibration.}
+  \label{tab:bb84-calibration}
+  \small
+  \begin{tabular}{lrrr}
+    \toprule
+    Cutoff & False alarms & Detection & Mean checks \\
+    \midrule
+    Fitted rates treated as exact & 3.76\% & 16.79\% & 90.33 \\
+    Interval-aware & 1.43\% & 8.36\% & 95.51 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 \clearpage
 \subsection*{Hardware benchmark on IBM Fez}
@@ -375,7 +410,9 @@ The simulation uses fixed Pauli noise. An end-to-end hardware test would need to
 Resetting while retaining the four-bit secret was unsafe in the 16-Eve stress test. Exposed acceptance reached 67.72\% of attacked sessions under ideal readout and 63.93\% under Fez-based readout. The ideal-readout recovery contrasts apply to the known-rate grid and fitted rules. Fez-based contrasts remain inconclusive. Accepted-session leakage figures are lower-bound estimates for one fitted setting. Unconditional QKD security requires analysis against a general adversary.
 
 \paragraph{Contributions.}
-Andrew Napieraj led circuit implementation, calibration, simulation, and the hardware benchmark. Ian Chuang led independent BB84 power and recovery checks and the literature review. Both contributed to the proposal and interpretation.
+Andrew Napieraj led circuit implementation, calibration, simulation, and the hardware benchmark.
+Ian Chuang led the independent BB84 power and QFT recovery checks, reviewed the literature,
+and ran the separate interval-aware BB84 comparison. Both contributed to the proposal and interpretation.
 
 \clearpage
 \begin{thebibliography}{9}

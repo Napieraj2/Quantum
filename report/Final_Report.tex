@@ -35,7 +35,7 @@
 \end{center}
 
 \paragraph{Abstract.}
-This study simulates a noisy two-pass quantum Fourier transform (QFT) exchange \cite{papadopoulos} with a repeated four-bit secret. In the 16-Eve stress test, reset with the same secret exposed accepted keys in 67.72\% (ideal) and 63.93\% (Fez-based) of attacked sessions. With rejection on alarm, raising Eve's threshold from 95\% to 99.9\% reduced correct recoveries from 9,032 to 5,885 of 10,240 ideal-readout stress sessions. On the equally weighted 100-attempt grid, prepared-state weighting yielded more Eve recoveries under ideal readout. Fez-based contrasts remained inconclusive. That simulation uses independent assignment rates from one Fez qubit.
+This study tests how Bob's check score affects Eve's recovery of a repeated four-bit secret in a noisy two-pass quantum Fourier transform (QFT) simulation \cite{papadopoulos}. Across 1,080 equally weighted settings with ideal readout, prepared-state weighting yielded more Eve recoveries before alarm than pooled or joint-check scores. The contrasts were inconclusive with simulated readout based on assignment rates from one IBM Fez qubit. In the 16-Eve stress test, raising Eve's declaration threshold reduced recovery when Bob rejected on alarm. Resetting with the same secret exposed accepted keys in 67.72\% (ideal) and 63.93\% (Fez-based) of attacked sessions.
 
 \section{Introduction and research question}
 Eavesdroppers can combine observations across retransmissions of a secret \cite{reuse,papadopoulos}. Reference \cite{papadopoulos} describes a two-pass QFT exchange with Bob's private phases and Alice's hidden checks. This study adds fixed Pauli noise to both legs and tracks what a coalition learns about the repeated four-bit secret.

@@ -296,7 +296,7 @@ With uniform independent bases, 100 retained checks cost 200 transmissions on av
 \paragraph{Interval-aware BB84 calibration.}
 We asked what changes when Bob accounts for uncertainty in his noise estimates. We ran 32 fits at each calibration size (1,000 and 10,000 observations per state). We held the nonnegative score weights fixed and fitted the cutoff at the upper Bernoulli limits~\cite{mannalath}. We allotted 4\% to the noise tail and 0.5\% each to calibration and cutoff fitting. The resulting 5\% bound covers any alarm at checks 25, 50, or 100 for a rule and schedule chosen in advance, averaged over fits and trials under stable, independent noise.
 
-For \(U_2\) at 10,000 observations per state, with 2.5\% interception and uniform Eve bases, false alarms fell from 3.76\% to 1.43\% and detection fell from 16.79\% to 8.36\%. Mean checks after calibration rose from 90.33 to 95.51.
+For \(U_2\) at 10,000 observations per state, with 2.5\% interception and uniform Eve bases, false alarms fell from 3.76\% to 1.43\% and detection fell from 16.79\% to 8.36\%. Mean checks after calibration rose from 90.33 to 95.51. We used seed 2026113007. The \href{https://github.com/Napieraj2/Quantum/tree/main/report/supplement/bb84-calibration}{calibration supplement} contains the script, rerun instructions, and saved results.
 
 \clearpage
 \subsection*{Hardware benchmark on IBM Fez}

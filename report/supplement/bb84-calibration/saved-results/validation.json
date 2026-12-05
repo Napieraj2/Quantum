@@ -1,0 +1,31 @@
+{
+  "score_agreement_max_abs": 3.552713678800501e-15,
+  "rank_tail_checks": [
+    {
+      "n": 1000,
+      "rank": 976,
+      "tail": 0.003888014979751556,
+      "previous_rank_tail": 0.006667348904342593
+    },
+    {
+      "n": 5000,
+      "rank": 4836,
+      "tail": 0.004279352187876449,
+      "previous_rank_tail": 0.005347775397017146
+    },
+    {
+      "n": 50000,
+      "rank": 48113,
+      "tail": 0.004833139571751158,
+      "previous_rank_tail": 0.005169215367566549
+    }
+  ],
+  "bernoulli_new_budget_exact_binomial_cases": 36,
+  "bernoulli_new_budget_max_tail_failure": 7.289841374305916e-05,
+  "monotone_coupling": true,
+  "monotone_score": true,
+  "max_vs_first_alarm": true,
+  "tie_rank": true,
+  "independent_sampling": true,
+  "status": "passed"
+}

@@ -1,0 +1,30 @@
+{
+  "seed": 2026113007,
+  "replicates_per_calibration_size": 32,
+  "calibration_sizes": [
+    1000,
+    10000
+  ],
+  "cutoff_paths_per_method_replicate": 50000,
+  "evaluation_paths_per_scenario_replicate": 20000,
+  "q_z": 0.002,
+  "q_x": 0.038,
+  "looks": [
+    25,
+    50,
+    100
+  ],
+  "conditional_null_tail": 0.04,
+  "calibration_failure_budget": 0.005,
+  "cutoff_failure_budget": 0.005,
+  "total_false_alarm_bound": 0.049999999999999996,
+  "epsilon_per_calibration_tail": 0.000625,
+  "certified_rank": 48113,
+  "cutoff_rank_failure": 0.004833139571751158,
+  "source_commit": "82201fc9e47bf0cf3ea94e342693b78a07242e71",
+  "guarantee": "Per preselected detector and predeclared schedule, averaged over calibration and threshold fitting; stationary independent state-conditioned noise; no post-hoc detector selection or simultaneous guarantee for the displayed grid.",
+  "nonnegative_weight_safeguard_used": false,
+  "protected_files_unchanged": true,
+  "protected_file_count": 154,
+  "elapsed_seconds": 45.567429542541504
+}

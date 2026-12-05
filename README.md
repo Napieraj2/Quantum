@@ -2,7 +2,7 @@
 
 ECSE 6969 final project · Andrew Napieraj and Ian Chuang
 
-The report has eight pages of content, followed by references. Rebuild the PDF from the repository root with `latexmk -cd -pdf report/Final_Report.tex`. [Final report (PDF)](report/Final_Report.pdf) · [LaTeX source](report/Final_Report.tex)
+The report has eight pages of content, followed by references. Rebuild the PDF from the repository root with `latexmk -cd -pdf report/Final_Report.tex`. [Final report (PDF)](report/Final_Report.pdf) · [LaTeX source](report/Final_Report.tex) · [Presentation (PPTX)](report/final_ppt.pptx)
 
 [Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [BB84 results](#bb84-detector-comparison) · [Hardware](#hardware-benchmark) · [Validation](#validation) · [Script analysis](quantum_study/Script_Analysis.md#index) · [Future work](#future-work)
 
@@ -39,7 +39,7 @@ Both readout models share the link noise, interception records, and Eve's declar
 
 ![Proposal recovery counts and held-out false alarms for pooled, joint, and prepared-state checks under both readout models.](report/figures/proposal_recovery_readout.png)
 
-The exploratory comparison weights 1,080 settings equally and uses the initial screening cohort, 10,000-session fits, and immediate rejection at checks on attempts 25, 50, and 100. Each detector and readout model uses 1,105,920 attacked sessions and 81,920 distinct noise-only sessions across 20 calibration groups. A recovery counts when Eve correctly declares the secret before Bob's first alarm, or by the cap if Bob raises none. [Exact Table 1 row filter](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
+The exploratory comparison weights 1,080 settings equally and uses the initial screening cohort, 10,000-session fits, and immediate rejection at checks on attempts 25, 50, and 100. Each detector and readout model uses 1,105,920 attacked sessions and 81,920 distinct noise-only sessions across 20 calibration groups. A recovery counts when Eve correctly declares the secret before Bob's first alarm, or by the cap if Bob raises none. [Exact detector-table row filter](validation/MODEL_NOTES.md#qft-sweep-uncertainty)
 
 | Detector | Total recoveries, ideal / Fez | Recovery in one mode, ideal only / Fez only | False-alarm rate, ideal / Fez |
 | --- | ---: | ---: | ---: |

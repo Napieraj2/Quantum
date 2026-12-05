@@ -1,7 +1,7 @@
 """Check fixed-grid recovery uncertainty and calibration in the saved sweep.
 
 Run from the repository root with python -m validation.qft_sweep_uncertainty.
-Table 1 uses the proposal screen cohort, reject policy, 100 attempts,
+The headline detector table uses the proposal screen cohort, reject policy, 100 attempts,
 schedule attempt_25_50_100, budget 400 retained checks, and 10,000 fit trials.
 Use --headline-calibration-csv to export the individual noise-only groups.
 Use --acceptance-by-secret to test whether acceptance varies with the secret
@@ -78,7 +78,7 @@ def _load_summary(summary):
 
 
 def _table_one_counts(rows):
-    """Show the intended Table 1 counts and plausible wider selections."""
+    """Show the headline detector counts and plausible wider selections."""
     base = {field: value for field, value in TABLE_ONE_FILTER.items()
             if field not in ("fit_trials", "cohort")}
     rows = rows.loc[
@@ -90,7 +90,7 @@ def _table_one_counts(rows):
     large_fit = rows["fit_trials"].eq(TABLE_ONE_FILTER["fit_trials"])
     combined_settings = rows.loc[large_fit & rows["cohort"].eq("combined"), "setting_id"]
     selections = {
-        "Table 1": rows.loc[screen & large_fit],
+        "Headline detector table": rows.loc[screen & large_fit],
         "1,000-trial fit only": rows.loc[screen & ~large_fit],
         "Replace matching screen with combined": rows.loc[
             large_fit & (~screen | ~rows["setting_id"].isin(combined_settings))
@@ -317,7 +317,7 @@ def main():
           f"{TARGET_FALSE_ALARM:.0%} after Holm correction.")
     print(departures.to_string(index=False))
 
-    print("\nTable 1 selection: " + ", ".join(f"{key}={value}" for key, value in TABLE_ONE_FILTER.items()))
+    print("\nHeadline detector-table selection: " + ", ".join(f"{key}={value}" for key, value in TABLE_ONE_FILTER.items()))
     print("Adding combined rows repeats their screen cohort. Adding fit sizes repeats physical paths.")
     print(_table_one_counts(rows).to_string(index=False))
 

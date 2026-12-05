@@ -31,9 +31,8 @@ def randomized_cutoff(samples, target):
     cutoff = np.partition(samples, rank, axis=0)[rank]
     above = (samples > cutoff).mean(axis=0)
     tied = (samples == cutoff).mean(axis=0)
-    tie_probability = np.divide(
-        target - above, tied, out=np.zeros_like(tied, float), where=tied != 0,
-    )
+    # Each cutoff is a sample value, so its empirical tie mass is positive.
+    tie_probability = np.asarray((target - above) / tied, dtype=float)
     return cutoff, np.clip(tie_probability, 0.0, 1.0)
 
 

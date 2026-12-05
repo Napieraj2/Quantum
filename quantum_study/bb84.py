@@ -161,9 +161,9 @@ def _normal_moments(checks, true_baseline, fraction, eve_p_z, fitted):
     means, variances = [pooled], [pooled * (1 - pooled) / checks]
     for detector_fit in (fitted.reshape(2, 2).mean(1).repeat(2), fitted):
         variable = (detector_fit > 0) & (detector_fit < 1)
-        # An outcome outside the fitted support has an infinite score. Under
-        # the fitted null, deterministic states instead contribute zero.
-        if not variable.any() or np.any(alternative[~variable] != detector_fit[~variable]):
+        # Deterministic states contribute zero when their fitted outcomes match
+        # the generating model. An outcome outside that support scores infinity.
+        if np.any(alternative[~variable] != detector_fit[~variable]):
             means.append(np.nan)
             variances.append(np.nan)
             continue
@@ -422,7 +422,7 @@ def plot_alarm_curves(
     if "target_false_alarm" in selected:
         if selected["target_false_alarm"].isna().any():
             raise ValueError("Selected results have missing false-alarm targets")
-        targets = selected["target_false_alarm"].dropna().unique()
+        targets = selected["target_false_alarm"].unique()
         if len(targets) != 1:
             raise ValueError("Selected results contain mixed false-alarm targets")
         target = float(targets[0])

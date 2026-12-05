@@ -14,6 +14,7 @@ from quantum_study.qft_alarm import (
     run_qft_alarm_comparison,
 )
 from quantum_study.qft_exchange import (
+    _bits,
     _decode_wide_block,
     _fourier_bit_one_probabilities,
     _fourier_pattern_probability,
@@ -91,10 +92,6 @@ def _noiseless_paths(seed, **settings):
     return simulate_paths(
         np.random.default_rng(seed), q_z=0.0, q_x=0.0, **settings,
     )
-
-
-def _binary_words(width):
-    return (np.arange(2**width)[:, None] >> np.arange(width - 1, -1, -1)) & 1
 
 
 def _assignment_matrix(readout_errors):
@@ -422,7 +419,8 @@ class QFTStudyTests(unittest.TestCase):
         probabilities = rng.dirichlet(np.arange(1, 9), size=2)
         readout_errors = (0.13, 0.27)
         assignment = _assignment_matrix(readout_errors)
-        bits = _binary_words(3)
+        bits = _bits(3)
+        np.testing.assert_array_equal(bits @ [4, 2, 1], np.arange(8))
         transition = np.empty((8, 8))
         for encoded, encoded_bits in enumerate(bits):
             transition[encoded] = np.prod(
@@ -444,7 +442,7 @@ class QFTStudyTests(unittest.TestCase):
         phases = np.exp(1j * np.linspace(0.17, 2.41, qubits))[None, None]
         weights = 2 ** np.arange(qubits - 1, -1, -1)
         payload = np.array([1, 6, 11, 14])
-        payload_bits = _binary_words(4)
+        payload_bits = _bits(4)
         payload_words = payload_bits @ weights[payload]
         payload_mask = weights[payload].sum()
         candidates = ((0xA53C & ~payload_mask) + payload_words)[None, None]
@@ -477,7 +475,7 @@ class QFTStudyTests(unittest.TestCase):
             pattern[0, 0], dense[outcomes[0, 0]].sum(), atol=2e-15, rtol=0,
         )
 
-        decoded_bits = _binary_words(qubits)
+        decoded_bits = _bits(qubits)
         checks = np.setdiff1d(np.arange(qubits), payload)[None, None]
         observed = (
             (0x39A7 >> (qubits - 1 - checks)) & 1

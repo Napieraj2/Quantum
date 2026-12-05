@@ -367,7 +367,7 @@ def _weighted_check_error_increments(rates, mismatches):
 
 
 def _joint_check_increments(null, candidate_checks, observed):
-    """Split a block's joint surprisal into chronological prefix increments."""
+    """Return chronological surprisal increments and the full-pattern probability."""
     prefix_match = np.ones(null.shape, dtype=bool)
     previous = np.zeros(null.shape[:-1])
     increments = np.empty(observed.shape, dtype=float)
@@ -380,7 +380,7 @@ def _joint_check_increments(null, candidate_checks, observed):
         score = -np.log(np.maximum(probability, _TINY))
         increments[..., index] = score - previous
         previous = score
-    return increments
+    return increments, probability
 
 
 # Project derivation for proposal §2's pooled Eve records. The full-density
@@ -657,14 +657,15 @@ def _simulate_paths(
                 null = null_models[model_rates]
                 if has_readout:
                     null = _readout_distribution(null, readout_errors)
-                same_pattern = (
-                    candidate_checks == observed[..., None, :]
-                ).all(axis=-1)
-                likelihood = (null * same_pattern).sum(axis=-1)
                 if include_check_increments:
-                    joint_increment = _joint_check_increments(
+                    joint_increment, likelihood = _joint_check_increments(
                         null, candidate_checks, observed,
                     )
+                else:
+                    same_pattern = (
+                        candidate_checks == observed[..., None, :]
+                    ).all(axis=-1)
+                    likelihood = (null * same_pattern).sum(axis=-1)
                 if include_prepared_state:
                     prepared_increment = _prepared_state_increments(
                         null, candidate_checks, values, mismatches,

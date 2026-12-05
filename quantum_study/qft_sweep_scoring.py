@@ -75,6 +75,26 @@ def recovery_declarations(posterior, attempts, confidence=RECOVERY_CONFIDENCE):
     return attempt, guess
 
 
+def prepare_scoring_paths(
+    paths_by_mode, attempts, *, attack, check_units, confidence=RECOVERY_CONFIDENCE,
+):
+    """Adapt paired path arrays to the scorer's detector and outcome fields."""
+    if attack:
+        shared_paths = next(iter(paths_by_mode.values()))
+        declaration, guess = recovery_declarations(shared_paths["posterior"], attempts, confidence)
+    for paths in paths_by_mode.values():
+        if attack:
+            paths.pop("posterior")
+            paths.update(declaration=declaration, guess=guess)
+        if check_units:
+            paths.update(
+                check_errors=paths.pop("check_error_increments"),
+                joint_score=paths.pop("joint_score_increments"),
+                prepared_state_score=paths.pop("prepared_state_score_increments"),
+            )
+    return paths_by_mode
+
+
 def _field(setting, name, default=None):
     if isinstance(setting, dict):
         return setting.get(name, default)
@@ -335,8 +355,9 @@ def mean_attempt_costs(completed, block_qubits):
 def _costs(result, schedule, block_qubits, policy):
     # A reset continues the physical exchange.  Only the reject policy stops
     # at its first alarm; all other sessions reach the schedule cap.
-    stopping = result.first_alarm if policy == "reject" else schedule.budget
-    completed = np.where(result.rejected, stopping, schedule.budget)
+    completed = np.where(
+        result.rejected & (policy == "reject"), result.first_alarm, schedule.budget,
+    )
     if schedule.unit != "checks":
         return mean_attempt_costs(completed, block_qubits)
     checks_per_block = block_qubits // 2
@@ -426,10 +447,11 @@ def summarize_paired(setting, fit_trials, schedules, ideal_events, hardware_even
                     for mask in (ideal, hardware)
                 ):
                     raise ValueError(f"paired {metric} outcomes must contain a Boolean value per shared trial")
-                counts = tuple(int(np.count_nonzero(mask)) for mask in (
-                    ideal & hardware, ideal & ~hardware,
-                    ~ideal & hardware, ~ideal & ~hardware,
-                ))
+                both = int(np.count_nonzero(ideal & hardware))
+                ideal_only = int(np.count_nonzero(ideal)) - both
+                hardware_only = int(np.count_nonzero(hardware)) - both
+                neither = row["trials"] - both - ideal_only - hardware_only
+                counts = both, ideal_only, hardware_only, neither
             row.update((f"{metric}_{suffix}", count) for suffix, count in zip(
                 ("both", "ideal_only", "hardware_only", "neither"), counts,
             ))

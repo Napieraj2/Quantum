@@ -4,7 +4,7 @@ ECSE 6969 final project · Andrew Napieraj and Ian Chuang
 
 The report has eight pages of content, followed by references. Rebuild the PDF from the repository root with `latexmk -cd -pdf report/Final_Report.tex`. [Final report (PDF)](report/Final_Report.pdf) · [LaTeX source](report/Final_Report.tex)
 
-[Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [BB84 results](#bb84-detector-comparison) · [Hardware](#hardware-benchmark) · [Validation](#validation) · [Future work](#future-work)
+[Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [BB84 results](#bb84-detector-comparison) · [Hardware](#hardware-benchmark) · [Validation](#validation) · [Script analysis](quantum_study/Script_Analysis.md#index) · [Future work](#future-work)
 
 ## Run All
 

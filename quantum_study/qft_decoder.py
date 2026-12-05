@@ -25,9 +25,9 @@ def decoder_circuits(width):
             name = f"qft_decoder_{case.lower().replace(' ', '_')}_{word:0{width}b}"
             circuit = QuantumCircuit(width, width, name=name)
             if case == "Control":
-                for qubit in range(width):
-                    if (word >> qubit) & 1:
-                        circuit.x(qubit)
+                one_bits = [qubit for qubit in range(width) if (word >> qubit) & 1]
+                if one_bits:
+                    circuit.x(one_bits)
                 circuit.barrier()
             else:
                 # Qiskit's full QFT gate includes the output swaps. In its

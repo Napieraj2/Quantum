@@ -24,12 +24,12 @@ from .qft_sweep_scoring import (
 )
 
 
-# Project follow-up in README.md#qft-alarm-response-results. Reuse the fixed
+# Project follow-up in README.md#earlier-qft-studies. Reuse the fixed
 # schedule and randomly choose the number and timing of earlier decisions.
 def _look_schedules(rng, trials, attempts, look_range):
     fixed = percentage_looks(attempts)
     return {
-        "Percentage": np.broadcast_to(fixed, (trials, len(fixed))),
+        "Percentage": fixed,
         "Random": random_looks(rng, trials, attempts, look_range),
     }
 
@@ -80,7 +80,7 @@ def run_qft_alarm_comparison(
         _look_schedules(schedule_rng, trials, attempts, random_look_range) for _ in range(3)
     )
     # Reuse a tie draw until the score resets, then draw independently for the fresh window.
-    tie_width = max(looks.shape[1] for looks in fit_looks.values())
+    tie_width = max(looks.shape[-1] for looks in fit_looks.values())
     noise_ties, attack_ties = np.random.default_rng(tie_seed).random(
         (2, trials, tie_width)
     )

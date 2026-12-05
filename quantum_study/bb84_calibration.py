@@ -49,16 +49,16 @@ def run():
     )
     cutoff_data = _sample_looks(cutoff_rng, looks, 0, 0.5, trials=TRIALS, baseline=true_rates)
     scenarios = [(0.0, 0.5)] + [(0.025, p_z) for p_z in config.eve_z_probabilities]
-    evaluation = {
-        scenario: _sample_looks(evaluation_rng, looks, *scenario, trials=TRIALS, baseline=true_rates)
+    evaluation = [
+        _sample_looks(evaluation_rng, looks, *scenario, trials=TRIALS, baseline=true_rates)
         for scenario in scenarios
-    }
+    ]
     ties = evaluation_rng.random((len(scenarios), TRIALS, 1))
     rows = []
     for model, size, fit, counts, rates in _rate_models(rate_rng, true_rates, config):
         centers, scales = _null_standardization(looks, rates)
         fit_scores = _scores_at_looks(*cutoff_data, rates)
-        evaluation_scores = np.stack([_scores_at_looks(*data, rates) for data in evaluation.values()])
+        evaluation_scores = np.stack([_scores_at_looks(*data, rates) for data in evaluation])
         for name, fit_maxima, maxima in (
             ("final", fit_scores[:, -1], evaluation_scores[:, :, -1]),
             (

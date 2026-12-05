@@ -65,23 +65,10 @@ def _paths(
         redraw_probability=setting.redraw_probability if attack else 1.0,
         recovery_confidence=recovery_confidence,
     )
-    # Eve's decision depends only on the shared transcript through each complete attempt.
-    if attack:
-        declaration, guess = scoring.recovery_declarations(
-            simulated[MODES[0]]["posterior"], setting.attempts,
-            confidence=recovery_confidence,
-        )
-    for paths in simulated.values():
-        if attack:
-            paths.pop("posterior")
-            paths.update(declaration=declaration, guess=guess)
-        if setting.study == "proposal":
-            paths.update(
-                check_errors=paths.pop("check_error_increments"),
-                joint_score=paths.pop("joint_score_increments"),
-                prepared_state_score=paths.pop("prepared_state_score_increments"),
-            )
-    return simulated
+    return scoring.prepare_scoring_paths(
+        simulated, setting.attempts, attack=attack, check_units=setting.study == "proposal",
+        confidence=recovery_confidence,
+    )
 
 
 def _attack_paths(setting, readout):
@@ -246,8 +233,9 @@ def _manifest(settings, readout, baseline, *, baseline_path=BASELINE,
 
 def _group_run(name, settings, readout, work, deadline, target_false_alarm):
     missing = [setting for setting in settings if not (work / f"{setting.setting_id}.json.gz").exists()]
+    done = len(settings) - len(missing)
     if not missing or monotonic() >= deadline:
-        return len(settings) - len(missing), len(settings)
+        return done, len(settings)
     reference = settings[0]
     fit_plans = {
         size: _fit(reference, name, size, _paths(
@@ -258,7 +246,6 @@ def _group_run(name, settings, readout, work, deadline, target_false_alarm):
     _, holdout = _replay(reference, name, "holdout", _paths(
         reference, name, "holdout", HOLDOUT_TRIALS, readout,
     ), fit_plans)
-    done = len(settings) - len(missing)
     for setting in missing:
         if monotonic() >= deadline:
             break

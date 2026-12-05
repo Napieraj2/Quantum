@@ -1,6 +1,5 @@
 """Editable QFT profiles, published settings, and alarm schedule construction."""
 
-from collections import Counter
 from dataclasses import dataclass, field
 from hashlib import sha256
 from itertools import product
@@ -137,9 +136,8 @@ def group_settings(settings):
         plans.setdefault(key, []).append(setting)
     # Preserve the original seed names for the published groups. Only a group
     # with both catalog types needs a suffix to separate its calibration.
-    families_per_name = Counter(name for name, _ in plans)
     groups = {
-        (name if families_per_name[name] == 1
+        (name if (name, not extended) not in plans
          else f"{name}:{'extended' if extended else 'fixed'}"): members
         for (name, extended), members in plans.items()
     }

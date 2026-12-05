@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .qft_exchange import (
+    _bits,
     _checks_per_attempt,
     _eve_biases,
     _validate_path_settings,
@@ -64,9 +65,7 @@ def _detector_statistics(paths, checks_per_attempt=None):
 # probability that Eve assigned to each bit Alice actually sent.
 def _true_bit_probabilities(paths):
     secret = np.asarray(paths["secret"], dtype=int)
-    secret_bits = (
-        secret[:, None] >> np.arange(3, -1, -1)[None, :]
-    ) & 1
+    secret_bits = _bits(4)[secret]
     bit_one = np.asarray(paths["bit_posterior"], dtype=float)
     return np.where(secret_bits[:, None, :] == 1, bit_one, 1 - bit_one)
 
@@ -129,6 +128,10 @@ def _curve_rows(
     available = np.flatnonzero(last_available >= 0)
     cutoff = last_available[available]
     probabilities = np.full((len(alarm_attempt), 4), 0.5)
+    cumulative_alarm, cumulative_recovery = [
+        np.bincount(time[event], minlength=attempts + 1)[1:].cumsum() / len(alarm_attempt)
+        for time, event in ((alarm_attempt, alarm_first), (declaration_attempt, correct))
+    ]
     rows = []
     for attempt in range(1, attempts + 1):
         probabilities[available] = true_bits[available, np.minimum(attempt - 1, cutoff)]
@@ -136,12 +139,8 @@ def _curve_rows(
             "attempt": attempt,
             "block_qubits": block_qubits,
             "detector": detector,
-            "cumulative_alarm_rate": np.mean(
-                alarm_first & (alarm_attempt <= attempt)
-            ),
-            "cumulative_correct_recovery_rate": np.mean(
-                correct & (declaration_attempt <= attempt)
-            ),
+            "cumulative_alarm_rate": cumulative_alarm[attempt - 1],
+            "cumulative_correct_recovery_rate": cumulative_recovery[attempt - 1],
             **{
                 f"bit_{bit + 1}": probabilities[:, bit].mean()
                 for bit in range(4)
@@ -216,8 +215,12 @@ def run_qft_study(
         readout_errors=readout_errors,
     )
 
-    fitted_null, heldout_null = (
-        simulate_paths(**_path_rngs(root), include_posterior=False, **common)
+    checks_per_attempt = _checks_per_attempt(block_qubits)
+    fit_statistics, null_statistics = (
+        _detector_statistics(
+            simulate_paths(**_path_rngs(root), include_posterior=False, **common),
+            checks_per_attempt,
+        )
         for root in (fit_root, null_root)
     )
     attack = simulate_paths(
@@ -228,11 +231,7 @@ def run_qft_study(
     )
 
     # Use the same checks for all detectors, as in the proposal's paired comparison.
-    checks_per_attempt = _checks_per_attempt(block_qubits)
-    fit_statistics, null_statistics, attack_statistics = (
-        _detector_statistics(paths, checks_per_attempt)
-        for paths in (fitted_null, heldout_null, attack)
-    )
+    attack_statistics = _detector_statistics(attack, checks_per_attempt)
     null_draws = np.random.default_rng(null_ties).random((trials, 1))
     attack_draws = np.random.default_rng(attack_ties).random((trials, 1))
     declaration_attempt, declaration_guess = recovery_declarations(attack["posterior"], attempts)

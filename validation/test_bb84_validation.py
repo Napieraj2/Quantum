@@ -38,6 +38,20 @@ class BB84ValidationTests(unittest.TestCase):
         self.assertEqual(len(set(pairs)), len(pairs))
         self.assertIn(("Erven reference", 0.002, 0.038), profiles)
 
+    def test_noiseless_final_rule_uses_cutoff_tie_probability(self):
+        config = replace(
+            bb84_config("quick"), noise_profiles=(("No noise", 0.0, 0.0),),
+            check_budgets=(20,), calibration_sizes=(), intercept_fractions=(0.025,),
+            cutoff_trials=40, evaluation_trials=40, target_false_alarm=0.075,
+        )
+        results = run_terminal(config)
+        null = results[~results["is_attack"]]
+        np.testing.assert_array_equal(null["cutoff"], np.zeros(3))
+        np.testing.assert_array_equal(null["normal_approximation"], [config.target_false_alarm] * 3)
+
+        attacked_weighted = results[results["is_attack"] & results["detector"].ne("Pooled QBER")]
+        np.testing.assert_array_equal(attacked_weighted["normal_approximation"], [np.nan, np.nan])
+
     def test_result_target_and_legacy_erven_name_are_plot_safe(self):
         config = replace(
             bb84_config("quick"),

@@ -113,19 +113,7 @@ def _paths(seed, cases, trials, *, attack):
         include_check_increments=True,
         balanced_secrets=attack,
     )
-    declaration = guess = None
-    if attack:
-        declaration, guess = scoring.recovery_declarations(
-            data[names[0]]["posterior"], SETTING.attempts,
-        )
-    for paths in data.values():
-        paths["check_errors"] = paths.pop("check_error_increments")
-        paths["joint_score"] = paths.pop("joint_score_increments")
-        paths["prepared_state_score"] = paths.pop("prepared_state_score_increments")
-        if attack:
-            paths.pop("posterior")
-            paths.update(declaration=declaration, guess=guess)
-    return data
+    return scoring.prepare_scoring_paths(data, SETTING.attempts, attack=attack, check_units=True)
 
 
 def _augment(rows, cases, rules, schedules, *, seed):
@@ -158,12 +146,9 @@ def _augment(rows, cases, rules, schedules, *, seed):
     frame = pd.DataFrame(records)
     keys = ["detector", "schedule", "retained_check_budget"]
     known = frame[frame.score_model == "known"].set_index(keys)
+    reference = known.loc[pd.MultiIndex.from_frame(frame[keys])]
     for metric in ("false_alarm_rate", "attack_alarm_rate", "correct_recovery_rate"):
-        reference = known[metric]
-        frame[f"{metric}_difference_vs_known"] = [
-            value - reference.loc[tuple(row[key] for key in keys)]
-            for value, (_, row) in zip(frame[metric], frame.iterrows())
-        ]
+        frame[f"{metric}_difference_vs_known"] = frame[metric].to_numpy() - reference[metric].to_numpy()
     return frame
 
 

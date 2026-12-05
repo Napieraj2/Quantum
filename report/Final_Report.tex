@@ -187,7 +187,7 @@ Stress runs use two-qubit blocks, pooled errors, \((q_Z,q_X)=(0.002,0.038)\), an
 \begin{figure}[!htbp]
   \centering
   \includegraphics[width=.71\linewidth]{../results/qft_alarm_recovery_timing.png}
-  \caption{First outcomes in 1,024 attacked sessions with ideal readout (seed 20261122). The dashed lines mark attempts 25, 50, and 100. Eve recovered before Bob's first decision in 159 of her 182 recoveries.}
+  \caption{First outcomes in 1,024 attacked sessions with ideal readout (seed 20261122). The dashed lines mark attempts 25, 50, and 100. Of 182 recoveries, 159 came before Bob's first decision. An independent replay matched the correct declaration at attempt 15. Bob accepted that key without an alarm.}
   \label{fig:timing}
 \end{figure}
 
@@ -251,14 +251,16 @@ The fitted \(U_2\) and \(U_4\) rules alarmed more often than pooled QBER at \(r=
 
 \begin{figure}[!htbp]
   \centering
-  \includegraphics[width=\linewidth]{bb84_eve_basis.png}
+  \includegraphics[width=.82\linewidth]{bb84_eve_basis.png}
   \caption{BB84 alarm rates at 2.5\% interception and \((q_Z,q_X)=(0.002,0.038)\) \cite{erven}. Whiskers show the range from four independent fits of 10,000 checks per state evaluated on shared trials. The line marks the 5\% false-alarm target. Favoring \(Z\) shifts attack errors to the noisier \(X\) basis.}
   \label{fig:bb84}
 \end{figure}
 
 \begin{table}[!htbp]
   \centering
-  \caption{The table shows held-out false-alarm rates for the fits in Figure~\ref{fig:bb84}. The final-only rule checks at 100 sifted bits and shares 5,000 trials across fits. The scheduled rule checks at 25, 50, and 100 bits and shares 3,000 trials.}
+  \begin{minipage}[t]{.48\linewidth}
+  \centering
+  \caption{Held-out false alarms for Figure~\ref{fig:bb84}. Final only uses 5,000 shared trials at 100 sifted bits. Scheduled uses 3,000 at 25, 50, and 100.}
   \label{tab:bb84-rates}
   \small
   \begin{tabular}{lrr}
@@ -270,25 +272,31 @@ The fitted \(U_2\) and \(U_4\) rules alarmed more often than pooled QBER at \(r=
     \(U_4\)    & 5.24\% & 4.48\% \\
     \bottomrule
   \end{tabular}
-\end{table}
-
-At matched false-alarm rates, the tested \(U_2\) and \(U_4\) rules lead at \(r=0.5\) and pooled QBER leads at \(r=0.9\) (Table~\ref{tab:bb84-power}). In the separate strict-cutoff control, normal-tail power differed from exact power by up to 6.08 percentage points, and Monte Carlo estimates were within 2.20 standard errors. Across 400,000 transmissions per intercept fraction, noise-free QBER agreed with \(f/4\) within about 2.13 binomial standard errors.
-
-\begin{table}[!htbp]
+  \end{minipage}\hfill
+  \begin{minipage}[t]{.48\linewidth}
   \centering
-  \caption{The exact BB84 calculation uses one decision, \(f=0.025\), 25 retained bits per state, and known background rates \((0.002,0.038)\). Each rule randomizes at its cutoff to attain a 5.00\% noise-only alarm probability.}
+  \caption{Exact power at one decision, \(f=0.025\), 25 retained bits per state, and known background rates \((0.002,0.038)\). Randomized cutoffs give 5.00\% false alarms.}
   \label{tab:bb84-power}
+  \small
   \begin{tabular}{lrr}
     \toprule
-    Detector & Power at \(r=0.5\) & Power at \(r=0.9\) \\
+    Detector & \(r=0.5\) & \(r=0.9\) \\
     \midrule
     Pooled QBER & 11.97\% & 11.64\% \\
     \(U_2\) and \(U_4\) & 22.29\% & 9.96\% \\
     \bottomrule
   \end{tabular}
+  \end{minipage}
 \end{table}
 
-When Alice and Bob choose bases independently and uniformly, each retained check requires two transmissions on average. A final-only decision at 100 retained checks therefore requires 200 transmissions in expectation. With scheduled decisions, sessions averaged about 195 transmissions under noise alone and 164--191 under interception, depending on the detector and Eve's basis preference.
+At matched false-alarm rates, the tested \(U_2\) and \(U_4\) rules lead at \(r=0.5\) and pooled QBER leads at \(r=0.9\) (Table~\ref{tab:bb84-power}). In the separate strict-cutoff control, normal-tail power differed from exact power by up to 6.08 percentage points, and Monte Carlo estimates were within 2.20 standard errors. Across 400,000 transmissions per intercept fraction, noise-free QBER agreed with \(f/4\) within about 2.13 binomial standard errors.
+
+With uniform independent bases, 100 retained checks cost 200 transmissions on average. Scheduled decisions used about 195 under noise alone and 164--191 under interception.
+
+\paragraph{Interval-aware BB84 calibration.}
+We asked what changes when Bob accounts for uncertainty in his noise estimates. We ran 32 fits at each calibration size (1,000 and 10,000 observations per state). We held the nonnegative score weights fixed and fitted the cutoff at the upper Bernoulli limits~\cite{mannalath}. We allotted 4\% to the noise tail and 0.5\% each to calibration and cutoff fitting. The resulting 5\% bound covers any alarm at checks 25, 50, or 100 for a rule and schedule chosen in advance, averaged over fits and trials under stable, independent noise.
+
+For \(U_2\) at 10,000 observations per state, with 2.5\% interception and uniform Eve bases, false alarms fell from 3.76\% to 1.43\% and detection fell from 16.79\% to 8.36\%. Mean checks after calibration rose from 90.33 to 95.51.
 
 \clearpage
 \subsection*{Hardware benchmark on IBM Fez}
@@ -378,7 +386,7 @@ The simulation uses fixed Pauli noise. An end-to-end hardware test would need to
 Resetting while retaining the secret exposed accepted keys in 67.72\% of ideal-readout and 63.93\% of Fez-based attacked sessions in the 16-Eve stress test. Four settings accounted for most of the ideal-readout recovery gap under fitted known-rate rules. Fez-based contrasts remain inconclusive. Accepted-session leakage estimates lower-bound information in one fitted setting. Unconditional QKD security requires analysis against a general adversary.
 
 \paragraph{Contributions.}
-Andrew Napieraj led circuit implementation, calibration, simulation, and the hardware benchmark. Ian Chuang led independent BB84 power and recovery checks and the literature review. Both contributed to the proposal and interpretation.
+Andrew Napieraj led circuit implementation, calibration, simulation, and the hardware benchmark. Ian Chuang ran the interval-aware BB84 comparison, led independent BB84 power and QFT recovery checks, and reviewed the literature. Both contributed to the proposal and interpretation.
 
 \clearpage
 \begin{thebibliography}{10}

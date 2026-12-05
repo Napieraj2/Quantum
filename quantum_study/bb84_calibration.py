@@ -6,7 +6,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .alarm_statistics import bernoulli_interval, randomized_cutoff, standardize
+from .alarm_statistics import (
+    bernoulli_interval,
+    exceeds_cutoff,
+    jeffreys_rate,
+    randomized_cutoff,
+    round_percentage_looks,
+    standardize,
+)
 from .bb84 import (
     DETECTORS,
     _null_standardization,
@@ -31,7 +38,7 @@ def _rate_models(rng, true_rates, config):
             counts = ":".join(map(str, errors))
             # Proposal §2 supplies the smoothed point fit. The joint bounds use
             # both tails for each state, with a Bonferroni allocation.
-            yield "estimated", size, fit, counts, (errors + 0.5) / (size + 1)
+            yield "estimated", size, fit, counts, jeffreys_rate(errors, size)
             lower, upper = bernoulli_interval(errors, size, tail_probability=tail)
             for sides in product("LH", repeat=len(errors)):
                 rates = np.where(np.asarray(sides) == "L", lower, upper)
@@ -43,7 +50,7 @@ def run():
     _, q_z, q_x = next(row for row in config.noise_profiles if row[0] == "Erven reference")
     true_rates = np.repeat([q_z, q_x], 2)
     budget = max(config.check_budgets)
-    looks = np.ceil(budget * np.asarray(config.look_fractions)).astype(int)
+    looks = round_percentage_looks(budget, config.look_fractions)
     rate_rng, cutoff_rng, evaluation_rng = map(
         np.random.default_rng, np.random.SeedSequence(SEED).spawn(3)
     )
@@ -68,7 +75,7 @@ def run():
             ),
         ):
             cutoff, tie_probability = randomized_cutoff(fit_maxima, config.target_false_alarm)
-            alarm = (maxima > cutoff) | ((maxima == cutoff) & (ties < tie_probability))
+            alarm = exceeds_cutoff(maxima, cutoff, ties, tie_probability)
             decision_checks = str(budget) if name == "final" else ":".join(map(str, looks))
             for (fraction, eve_z), events in zip(scenarios, alarm.sum(axis=1)):
                 for detector, count, threshold, tie in zip(DETECTORS, events, cutoff, tie_probability):

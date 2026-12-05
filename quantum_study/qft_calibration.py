@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from .alarm_statistics import bernoulli_interval
+from .alarm_statistics import bernoulli_interval, jeffreys_rate
 from .qft_exchange import simulate_paired_paths
 from .qft_sweep_grid import SweepSetting
 from . import qft_sweep_scoring as scoring
@@ -57,7 +57,7 @@ def _rate_cases(rng):
     }
     for size in CALIBRATION_SIZES:
         errors = rng.binomial(size, TRUE_RATES)
-        point = (errors + 0.5) / (size + 1)
+        point = jeffreys_rate(errors, size)
         lower, upper = bernoulli_interval(
             errors, size, tail_probability=JOINT_INTERVAL_TAIL,
         )

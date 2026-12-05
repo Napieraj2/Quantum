@@ -8,6 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .alarm_statistics import round_percentage_looks
+
 
 SWEEP_PROFILES = {
     "comparison": dict(
@@ -35,7 +37,7 @@ SETTING_FIELDS = (
 
 # Apply the proposal's check-budget fractions to either checks or attempts.
 def percentage_looks(horizon, percentages=FIXED_LOOK_FRACTIONS):
-    values = np.ceil(horizon * np.asarray(percentages)).astype(int)
+    values = round_percentage_looks(horizon, percentages)
     return np.unique(np.clip(values, 1, horizon))
 
 

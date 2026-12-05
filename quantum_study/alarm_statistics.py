@@ -1,7 +1,23 @@
-"""Pure statistical primitives shared by detector alarm calibrations."""
+"""Shared calculations for detector calibration and alarm decisions."""
 
 import numpy as np
 from scipy.special import betainc, betaincinv
+
+
+def round_percentage_looks(horizon, fractions):
+    """Round fractional look positions up to whole counts."""
+    return np.ceil(horizon * np.asarray(fractions)).astype(int)
+
+
+def jeffreys_rate(errors, trials):
+    """Return Jeffreys-smoothed Bernoulli rates."""
+    return (errors + 0.5) / (trials + 1)
+
+
+# Proposal §2 gives the inverse-variance weighting for check errors.
+def check_error_weights(rates, *, out=None, where=True):
+    """Compute check-error weights. Pass initialized output for masked entries."""
+    return np.divide(1 - 2 * rates, rates * (1 - rates), out=out, where=where)
 
 
 # Project implementation for comparing proposal §2 scores across check counts.
@@ -34,6 +50,23 @@ def randomized_cutoff(samples, target):
     # Each cutoff is a sample value, so its empirical tie mass is positive.
     tie_probability = np.asarray((target - above) / tied, dtype=float)
     return cutoff, np.clip(tie_probability, 0.0, 1.0)
+
+
+def exceeds_cutoff(scores, cutoff, tie_draws, tie_probability):
+    """Mark strict exceedances and equal scores selected by their tie draws."""
+    return (scores > cutoff) | ((scores == cutoff) & (tie_draws < tie_probability))
+
+
+# Wilson (1927, pp. 209–212) gives this binomial score interval.
+def wilson_interval(events, trials):
+    """Return the endpoints of the 95% Wilson score interval."""
+    rate, z = events / trials, 1.959963984540054
+    denominator = 1 + z**2 / trials
+    center = (rate + z**2 / (2 * trials)) / denominator
+    radius = z * np.sqrt(
+        rate * (1 - rate) / trials + z**2 / (4 * trials**2)
+    ) / denominator
+    return np.clip(center - radius, 0, 1), np.clip(center + radius, 0, 1)
 
 
 # Mannalath, Zapatero, and Curty (2025), Appendix IV, Eq. (60).

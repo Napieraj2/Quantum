@@ -20,11 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from quantum_study.qft_exchange import simulate_paired_paths  # noqa: E402
 from quantum_study.qft_study import load_gate_baseline  # noqa: E402
 from quantum_study.qft_sweep import (  # noqa: E402
-    ATTACK_TRIALS, BASELINE, CONFIRMATION_SEED, EXTENSION_FITS,
-    MAIN_SEED, MODES, _fit, _paths, _replay, _stable_seed,
+    ATTACK_TRIALS, BASELINE, CONFIRMATION_TRIALS, EXTENSION_FITS,
+    MODES, _attack_batch_seeds, _fit, _paths, _raw_paths, _replay,
 )
 from quantum_study.qft_sweep_grid import build_settings  # noqa: E402
 from quantum_study import qft_sweep_scoring as scoring  # noqa: E402
@@ -35,37 +34,21 @@ DETECTOR = scoring.POOLED_DETECTOR
 SCHEDULE = "attempt_25_50_100"
 POLICY = "reject"
 FIT_TRIALS = EXTENSION_FITS[0]
-TRIALS = 10 * ATTACK_TRIALS
+TRIALS = CONFIRMATION_TRIALS
 BOOTSTRAP_REPS = 2_000
 ANALYSIS_SEED = 20261208
 OUTPUT = ROOT / "validation" / "results" / "qft_conditional_information.csv"
 
 
-def _raw_attack_batch(setting, readout, purpose, seed):
-    physical, ideal, hardware = _stable_seed(seed, setting.setting_id, purpose).spawn(3)
-    return simulate_paired_paths(
-        np.random.default_rng(physical),
-        endpoint_modes=dict(zip(MODES, ((0.0, 0.0), readout))),
-        endpoint_rngs=dict(zip(MODES, map(np.random.default_rng, (ideal, hardware)))),
-        trials=ATTACK_TRIALS, qubits=setting.block_qubits,
-        q_z=setting.q_z, q_x=setting.q_x, attempts=setting.attempts,
-        intercept_probability=setting.intercept_probability,
-        eve_z_probabilities=setting.eve_z_probabilities,
-        redraw_probability=setting.redraw_probability,
-        include_prepared_state=True, include_posterior=True,
-        include_bit_posterior=False, balanced_secrets=True,
-    )
-
-
 def attack_paths(setting, readout):
     """Recreate the published combined cohort while retaining Eve's posterior path."""
-    batches = []
-    for batch in range(TRIALS // ATTACK_TRIALS):
-        purpose = "attack" if batch == 0 else f"confirm-{batch - 1}"
-        seed = MAIN_SEED if batch == 0 else CONFIRMATION_SEED
-        batches.append(_raw_attack_batch(setting, readout, purpose, seed))
+    batches = [
+        _raw_paths(
+            setting, setting.setting_id, purpose, ATTACK_TRIALS, readout, attack=True, seed=seed,
+        )
+        for purpose, seed in _attack_batch_seeds(TRIALS)
+    ]
     posterior = np.concatenate([batch[MODES[0]]["posterior"] for batch in batches])
-    declaration, guess = scoring.recovery_declarations(posterior, setting.attempts)
     combined = {}
     for mode in MODES:
         names = (name for name in batches[0][mode] if name != "posterior")
@@ -73,7 +56,8 @@ def attack_paths(setting, readout):
             name: np.concatenate([batch[mode][name] for batch in batches])
             for name in names
         }
-        combined[mode].update(declaration=declaration, guess=guess)
+        combined[mode]["posterior"] = posterior
+    scoring.prepare_scoring_paths(combined, setting.attempts, attack=True, check_units=False)
     return combined, posterior
 
 

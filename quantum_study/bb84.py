@@ -13,7 +13,15 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm
 
-from .alarm_statistics import randomized_cutoff, standardize
+from .alarm_statistics import (
+    check_error_weights,
+    exceeds_cutoff,
+    jeffreys_rate,
+    randomized_cutoff,
+    round_percentage_looks,
+    standardize,
+    wilson_interval,
+)
 
 
 # Proposal §2 refers to Napieraj and Chuang (2026), Detecting Patient Attacks
@@ -119,7 +127,7 @@ def sample_checks(
 def _conditioned_score(counts, errors, baseline):
     variable = (baseline > 0) & (baseline < 1)
     rates = baseline[variable]
-    weights = (1 - 2 * rates) / (rates * (1 - rates))
+    weights = check_error_weights(rates)
     score = ((errors[:, variable] - counts[:, variable] * rates) * weights).sum(1)
     expected = counts[:, ~variable] * baseline[~variable]
     score[(errors[:, ~variable] != expected).any(1)] = np.inf
@@ -142,17 +150,6 @@ def detector_scores(counts, errors, fitted_baseline):
     return np.column_stack((errors.sum(1) / counts.sum(1), basis_score, state_score))
 
 
-# Wilson (1927, pp. 209–212) gives this binomial score interval.
-def _wilson(events, trials):
-    rate, z = events / trials, 1.959963984540054
-    denominator = 1 + z**2 / trials
-    center = (rate + z**2 / (2 * trials)) / denominator
-    radius = z * np.sqrt(
-        rate * (1 - rate) / trials + z**2 / (4 * trials**2)
-    ) / denominator
-    return np.clip(center - radius, 0, 1), np.clip(center + radius, 0, 1)
-
-
 # Lee et al. (2023, §III.A, Eqs. (1)–(4)) motivate the pooled normal approximation.
 # The weighted moments extend it to the proposal §2 scores and randomly sampled states.
 def _normal_moments(checks, true_baseline, fraction, eve_p_z, fitted):
@@ -169,7 +166,7 @@ def _normal_moments(checks, true_baseline, fraction, eve_p_z, fitted):
             continue
         rates = detector_fit[variable]
         weights = np.zeros_like(detector_fit)
-        weights[variable] = (1 - 2 * rates) / (rates * (1 - rates))
+        weights[variable] = check_error_weights(rates)
         state_means = weights * (alternative - detector_fit)
         per_bit_mean = state_means.mean()
         per_bit_variance = np.mean(
@@ -209,7 +206,7 @@ def _fits(rng, true_rates, config):
     fits = [(0, 1, true_rates)]
     for size in config.calibration_sizes:
         errors = rng.binomial(size, true_rates, size=(config.baseline_fits, 4))
-        fitted = (errors + 0.5) / (size + 1)
+        fitted = jeffreys_rate(errors, size)
         fits.extend((size, index, rates) for index, rates in enumerate(fitted, 1))
     return fits
 
@@ -277,9 +274,7 @@ def _null_standardization(looks, fitted):
 
 # Proposal §2 sets the look schedule. Stop at the first alarm or the cap.
 def _alarm_outcomes(scores, cutoffs, ties, tie_draws, looks):
-    alarms = (scores > cutoffs) | (
-        (scores == cutoffs) & (tie_draws < ties.reshape(1, 1, -1))
-    )
+    alarms = exceeds_cutoff(scores, cutoffs, tie_draws, ties.reshape(1, 1, -1))
     alarmed = alarms.any(1)
     stopped = np.where(alarmed, np.asarray(looks)[alarms.argmax(1)], looks[-1])
     return alarmed, stopped
@@ -306,7 +301,7 @@ def _run(config, cumulative):
         fits = _fits(fit_rng, true_rates, config)
         for budget in config.check_budgets:
             looks = (
-                np.ceil(budget * np.asarray(config.look_fractions)).astype(int)
+                round_percentage_looks(budget, config.look_fractions)
                 if cumulative else np.array([budget])
             )
             look_fields = {"look_counts": tuple(map(int, looks))} if cumulative else {}
@@ -351,7 +346,7 @@ def _run(config, cumulative):
                     )
                     events = alarmed.sum(0)
                     retained_sums = stopped.sum(0)
-                    lower, upper = _wilson(events, evaluation_trials)
+                    lower, upper = wilson_interval(events, evaluation_trials)
                     base = {
                         "noise_profile": noise, "q_z": q_z, "q_x": q_x,
                         "target_false_alarm": config.target_false_alarm,

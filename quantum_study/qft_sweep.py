@@ -48,44 +48,81 @@ def _stable_seed(seed, name, purpose):
     return np.random.SeedSequence([seed, *map(int, np.frombuffer(digest, dtype="<u4"))])
 
 
-def _paths(
+def _raw_paths(
     setting, name, purpose, trials, readout, *, attack=False, seed=MAIN_SEED,
-    recovery_confidence=RECOVERY_CONFIDENCE,
+    recovery_confidence=RECOVERY_CONFIDENCE, check_units=False,
 ):
+    """Generate paired paths before replacing the posterior with declarations."""
     physical_seed, ideal_seed, hardware_seed = _stable_seed(seed, name, purpose).spawn(3)
-    simulated = simulate_paired_paths(
+    return simulate_paired_paths(
         np.random.default_rng(physical_seed), endpoint_modes=dict(zip(MODES, ((0.0, 0.0), readout))),
         endpoint_rngs=dict(zip(MODES, map(np.random.default_rng, (ideal_seed, hardware_seed)))),
         trials=trials, qubits=setting.block_qubits, q_z=setting.q_z, q_x=setting.q_x,
         attempts=setting.attempts, include_prepared_state=True, include_posterior=attack,
         include_bit_posterior=False, balanced_secrets=attack,
-        include_check_increments=setting.study == "proposal",
+        include_check_increments=check_units,
         intercept_probability=setting.intercept_probability if attack else 0.0,
         eve_z_probabilities=setting.eve_z_probabilities if attack else (),
         redraw_probability=setting.redraw_probability if attack else 1.0,
         recovery_confidence=recovery_confidence,
     )
+
+
+def _paths(
+    setting, name, purpose, trials, readout, *, attack=False, seed=MAIN_SEED,
+    recovery_confidence=RECOVERY_CONFIDENCE,
+):
+    check_units = setting.study == "proposal"
+    simulated = _raw_paths(
+        setting, name, purpose, trials, readout, attack=attack, seed=seed,
+        recovery_confidence=recovery_confidence, check_units=check_units,
+    )
     return scoring.prepare_scoring_paths(
-        simulated, setting.attempts, attack=attack, check_units=setting.study == "proposal",
+        simulated, setting.attempts, attack=attack, check_units=check_units,
         confidence=recovery_confidence,
     )
 
 
-def _attack_paths(setting, readout):
-    screen = _paths(setting, setting.setting_id, "attack", ATTACK_TRIALS, readout, attack=True)
-    yield "screen", screen
-    if not setting.confirmation:
-        return
+def _attack_batch_seeds(trials):
+    """Name the screening draw and the independent additions in order."""
+    yield "attack", MAIN_SEED
+    for batch in range((trials - ATTACK_TRIALS) // ATTACK_TRIALS):
+        yield f"confirm-{batch}", CONFIRMATION_SEED
+
+
+def _attack_cohort(
+    setting, readout, trials, *, recovery_confidence=RECOVERY_CONFIDENCE, screen=None,
+):
+    """Return the published screen or combined cohort with its original seed layout."""
+    if trials not in (ATTACK_TRIALS, CONFIRMATION_TRIALS):
+        raise ValueError(
+            f"attack trials must be {ATTACK_TRIALS:,} (screen) or "
+            f"{CONFIRMATION_TRIALS:,} (combined)"
+        )
     # Each batch contributes the same number of paths for all sixteen keys.
-    batches = [screen]
-    for batch in range((CONFIRMATION_TRIALS - ATTACK_TRIALS) // ATTACK_TRIALS):
-        batches.append(_paths(setting, setting.setting_id, f"confirm-{batch}", ATTACK_TRIALS,
-                              readout, attack=True, seed=CONFIRMATION_SEED))
-    yield "combined", {
+    batches = [
+        screen if purpose == "attack" and screen is not None else _paths(
+            setting, setting.setting_id, purpose, ATTACK_TRIALS, readout, attack=True, seed=seed,
+            recovery_confidence=recovery_confidence,
+        )
+        for purpose, seed in _attack_batch_seeds(trials)
+    ]
+    if len(batches) == 1:
+        return batches[0]
+    return {
         mode: {name: np.concatenate([batch[mode][name] for batch in batches])
-               for name in screen[mode]}
+               for name in batches[0][mode]}
         for mode in MODES
     }
+
+
+def _attack_paths(setting, readout):
+    screen = _attack_cohort(setting, readout, ATTACK_TRIALS)
+    yield "screen", screen
+    if setting.confirmation:
+        yield "combined", _attack_cohort(
+            setting, readout, CONFIRMATION_TRIALS, screen=screen,
+        )
 
 
 def _final_write(path, content):

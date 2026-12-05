@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 
 import numpy as np
@@ -20,6 +21,10 @@ from matplotlib.ticker import PercentFormatter  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from quantum_study.alarm_statistics import wilson_interval  # noqa: E402
+
 RESULTS = ROOT / "results" / "qft_readout_sweep"
 MAIN = "attempt_25_50_100"
 FIGURE_NAME = "proposal_recovery_readout.png"
@@ -153,11 +158,10 @@ def count_word(value):
 
 def wilson(events, trials):
     events, trials = np.asarray(events, float), np.asarray(trials, float)
-    p, z = events / trials, 1.959963984540054
-    center = (p + z * z / (2 * trials)) / (1 + z * z / trials)
-    radius = z * np.sqrt(p * (1 - p) / trials + z * z / (4 * trials**2)) / (1 + z*z/trials)
-    return (np.minimum(np.clip(center - radius, 0, 1), p),
-            np.maximum(np.clip(center + radius, 0, 1), p))
+    rate = events / trials
+    lower, upper = wilson_interval(events, trials)
+    # Error bars must enclose the plotted rate, including at zero and one.
+    return np.minimum(lower, rate), np.maximum(upper, rate)
 
 
 def rates(frame, groups, event):

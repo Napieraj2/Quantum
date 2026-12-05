@@ -18,8 +18,8 @@ if str(ROOT) not in sys.path:
 from quantum_study.qft_exchange import RECOVERY_CONFIDENCE  # noqa: E402
 from quantum_study.qft_study import load_gate_baseline  # noqa: E402
 from quantum_study.qft_sweep import (  # noqa: E402
-    ATTACK_TRIALS, BASELINE, CONFIRMATION_SEED, EXTENSION_FITS,
-    HOLDOUT_TRIALS, MAIN_SEED, MODES, _fit, _paths, _replay, _score_attack,
+    ATTACK_TRIALS, BASELINE, CONFIRMATION_TRIALS, EXTENSION_FITS,
+    HOLDOUT_TRIALS, MODES, _attack_cohort, _fit, _paths, _replay, _score_attack,
 )
 from quantum_study.qft_sweep_grid import build_settings  # noqa: E402
 from quantum_study import qft_sweep_scoring as scoring  # noqa: E402
@@ -40,28 +40,9 @@ OUTPUT = ROOT / "validation" / "results" / "qft_confidence_sensitivity.csv"
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=OUTPUT)
-    parser.add_argument("--attack-trials", type=int, default=10_240)
+    parser.add_argument("--attack-trials", type=int, default=CONFIRMATION_TRIALS)
     parser.add_argument("--thresholds", type=float, nargs="+", default=THRESHOLDS)
     return parser.parse_args()
-
-
-def attack_paths(setting, readout, confidence, trials):
-    """Recreate the published screen or combined confirmation seed layout."""
-    if trials not in (ATTACK_TRIALS, 10 * ATTACK_TRIALS):
-        raise ValueError("attack trials must be 1,024 (screen) or 10,240 (combined)")
-    batches = []
-    for batch in range(trials // ATTACK_TRIALS):
-        purpose = "attack" if batch == 0 else f"confirm-{batch - 1}"
-        seed = MAIN_SEED if batch == 0 else CONFIRMATION_SEED
-        batches.append(_paths(
-            setting, setting.setting_id, purpose, ATTACK_TRIALS, readout,
-            attack=True, seed=seed, recovery_confidence=confidence,
-        ))
-    return {
-        mode: {name: np.concatenate([batch[mode][name] for batch in batches])
-               for name in batches[0][mode]}
-        for mode in MODES
-    }
 
 
 def calibration(setting, readout):
@@ -171,9 +152,12 @@ def main():
         raise SystemExit("thresholds must include 0.99 for the published-result check")
     if any(not np.isfinite(value) or not 0 < value < 1 for value in thresholds):
         raise SystemExit("thresholds must be finite probabilities strictly between zero and one")
-    if args.attack_trials not in (ATTACK_TRIALS, 10 * ATTACK_TRIALS):
-        raise SystemExit("attack trials must be 1,024 (screen) or 10,240 (combined)")
-    custom = args.attack_trials != 10_240 or thresholds != THRESHOLDS
+    if args.attack_trials not in (ATTACK_TRIALS, CONFIRMATION_TRIALS):
+        raise SystemExit(
+            f"attack trials must be {ATTACK_TRIALS:,} (screen) or "
+            f"{CONFIRMATION_TRIALS:,} (combined)"
+        )
+    custom = args.attack_trials != CONFIRMATION_TRIALS or thresholds != THRESHOLDS
     if custom and args.output.resolve() == OUTPUT.resolve():
         raise SystemExit("custom or smoke runs require a distinct explicit --output")
     settings = {setting.setting_id: setting for setting in build_settings()}
@@ -189,7 +173,9 @@ def main():
         for confidence in thresholds:
             section = monotonic()
             print(f"Rerunning {setting.setting_id} at {confidence:g}", flush=True)
-            attack = attack_paths(setting, readout, confidence, args.attack_trials)
+            attack = _attack_cohort(
+                setting, readout, args.attack_trials, recovery_confidence=confidence,
+            )
             rows.extend(result_rows(setting, confidence, attack, plans, holdout))
             print(f"  finished in {monotonic() - section:.1f}s", flush=True)
     verify_published_default(rows, args.attack_trials)

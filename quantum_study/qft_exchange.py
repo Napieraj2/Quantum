@@ -16,6 +16,8 @@ from functools import cache
 import numpy as np
 from scipy.special import logsumexp
 
+from .alarm_statistics import check_error_weights
+
 
 # Proposal §2 (Napieraj and Chuang, 2026) uses a four-bit secret, half-block
 # checks, and 99% confidence for a guess. See validation/MODEL_NOTES.md.
@@ -356,10 +358,7 @@ def _weighted_check_error_increments(rates, mismatches):
     """Return the prepared-state contribution of each retained check."""
     rates = rates.clip(0.0, 1.0)
     variable = (rates > 1 - _NEAR_ONE) & (rates < _NEAR_ONE)
-    weights = np.divide(
-        1 - 2 * rates, rates * (1 - rates),
-        out=np.zeros_like(rates), where=variable,
-    )
+    weights = check_error_weights(rates, out=np.zeros_like(rates), where=variable)
     increments = (mismatches - rates) * weights
     impossible = ~variable & (mismatches != (rates >= 0.5))
     increments[impossible] = np.inf

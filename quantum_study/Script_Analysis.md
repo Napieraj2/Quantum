@@ -31,26 +31,29 @@
 
 The audit started with 127 function, class, and method definitions in 11 `quantum_study` files and compared them against the 297 definitions in 28 project Python files, including validation and future work. The three notebooks contained no function or class definitions. The comparison used a syntax-tree inventory to find exact matches and identify similar bodies, then checked caller contracts, numeric edge cases, and validation independence.
 
-The QFT tests had an exact copy of the integer-to-bit table generator. They now call the exchange's `_bits()` directly, with an explicit check of most-significant-bit ordering. [Shared bit generator](qft_exchange.py#L41) · [Bit-order check](../validation/test_qft_study.py#L423)
+The QFT tests had an exact copy of the integer-to-bit table generator. They now call the exchange's `_bits()` directly, with an explicit check of most-significant-bit ordering. [Shared bit generator](qft_exchange.py#L43) · [Bit-order check](../validation/test_qft_study.py#L423)
 
-### Partial matches flagged for refactor review
+### Definitions with shared implementations
 
-| Overlap | Behavior a refactor would need to preserve |
+- BB84 and the QFT plot use the same Wilson interval calculation. The QFT plot still encloses the observed rate at the endpoints. [Wilson interval](alarm_statistics.py#L61)
+- BB84 and QFT use the same Jeffreys point estimate and Bernoulli interval routines. The calibration studies keep their separate sample draws, rate scenarios, and metadata. [Point estimate](alarm_statistics.py#L12) · [Confidence bounds](alarm_statistics.py#L73)
+- BB84 and QFT round schedule percentages with the same function. QFT clips and deduplicates positions, while BB84 keeps the requested positions for sampling. [Percentage rounding](alarm_statistics.py#L7)
+- BB84, QFT, and the channel-drift demonstration use the same exact-tie alarm test. Each caller decides when to evaluate it, which tie draw to use, and whether to reset. [Alarm test](alarm_statistics.py#L55)
+- BB84 and QFT compute the same check-error weights. BB84 uses exact endpoint rates when grouping checks. QFT applies a numerical tolerance when scoring individual checks. [Weight calculation](alarm_statistics.py#L18)
+- The QFT sweep and the two analyses of the confirmation settings share the physical path generator and batch seeds. The sweep and declaration-threshold analysis also share cohort assembly. The conditional-information analysis retains the full posterior for scoring at Bob's stopping point. [Paired paths](qft_sweep.py#L51) · [Batch seeds](qft_sweep.py#L86) · [Threshold analysis](../validation/qft_confidence_sensitivity.py#L176) · [Conditional information](../validation/qft_conditional_information.py#L43)
+
+### Reviewed definitions with distinct behavior
+
+| Overlap | Reason to keep separate |
 | --- | --- |
-| Wilson intervals in BB84 and the QFT sweep plot | The same formula underlies both functions. The QFT plot adds endpoint guards that enclose the observed rate. At 0 errors in 100 trials, the BB84 lower bound is a small positive roundoff value and the plot returns zero. Preserve each caller's endpoint contract if sharing the arithmetic. [BB84 interval](bb84.py#L146) · [QFT plot interval](../validation/plot_qft_sweep.py#L154) |
-| BB84 intercept–resend rates and sampling in the main model and independent validation | Both use the independent-flip probability. The reference validates inputs and simulates individual preparations and basis choices. The main study uses multinomial and binomial draws for already-sifted checks. Reuse at this boundary would reduce the independence of the validation. [Main BB84 sampler](bb84.py#L103) · [Independent simulation](../validation/independent_bb84_validation.py#L76) · [Independent rates](../validation/independent_bb84_validation.py#L228) |
-| BB84 normal approximation and cutoff selection in the main and independent studies | The main study fits an empirical cutoff with randomized ties and includes variation in prepared-state composition. The reference enumerates states with fixed counts and offers a strict weighted-distribution cutoff. Their reported tail probabilities use those different assumptions. [Empirical cutoff](alarm_statistics.py#L24) · [Main BB84 moments](bb84.py#L158) · [Exact cutoff and tail approximation](../validation/independent_bb84_validation.py#L283) |
-| Weighted check scores in BB84 and QFT | The weighting formula overlaps. BB84 groups fixed-size check counts with exact deterministic rates. QFT returns individual check increments and uses near-deterministic thresholds for impossible events. [BB84 grouped score](bb84.py#L119) · [QFT check score](qft_exchange.py#L355) |
-| Finite-calibration rate cases in BB84 and QFT | The two functions share the Bernoulli bound helper and the same kind of point estimate. They build different metadata and case counts from four state rates or two link rates. Even the tail constants must keep their exact floating-point values to reproduce saved output. [BB84 rate models](bb84_calibration.py#L25) · [QFT rate cases](qft_calibration.py#L40) |
-| QFT schedule construction and the BB84 look calculation | Both round up a percentage of the budget. QFT sorts, clips, and deduplicates positions. BB84 preserves the supplied look positions for sampling. Different handling of a repeated rounded position can change seeded draws. [QFT schedules](qft_sweep_grid.py#L37) · [BB84 schedules](bb84.py#L305) |
-| Alarm decisions in BB84, QFT, and the drift demonstration | The strict and tied comparisons repeat. BB84 returns the first scheduled stop, while its finite-calibration check scores the schedule maximum. The QFT sweep indexes tie draws by reset count, while the QFT alarm comparison indexes by decision position. The drift demonstration updates a center before applying a shared QFT rule. [BB84 outcomes](bb84.py#L279) · [BB84 calibration](bb84_calibration.py#L41) · [QFT replay](qft_sweep_scoring.py#L234) · [Alarm-response decisions](qft_alarm.py#L37) · [Drift policies](../future_work/qft_channel_drift.py#L71) |
+| BB84 intercept–resend rates and sampling in the main model and independent validation | Both use the independent-flip probability. The reference validates inputs and simulates individual preparations and basis choices. The main study uses multinomial and binomial draws for already-sifted checks. Reuse at this boundary would reduce the independence of the validation. [Main BB84 sampler](bb84.py#L111) · [Independent simulation](../validation/independent_bb84_validation.py#L76) · [Independent rates](../validation/independent_bb84_validation.py#L228) |
+| BB84 normal approximation and cutoff selection in the main and independent studies | The main study fits an empirical cutoff with randomized ties and includes variation in prepared-state composition. The reference enumerates states with fixed counts and offers a strict weighted-distribution cutoff. Their reported tail probabilities use those different assumptions. [Empirical cutoff](alarm_statistics.py#L40) · [Main BB84 moments](bb84.py#L155) · [Exact cutoff and tail approximation](../validation/independent_bb84_validation.py#L283) |
 | Cumulative evidence for the focused QFT study and the sweep | The focused study converts pooled counts into rates and sums its other scores directly. The sweep separately tracks finite evidence and impossible events for reset windows. Previous tie checks showed that changing between rates and counts can affect exact replay. [Focused statistics](qft_study.py#L55) · [Sweep prefixes](qft_sweep_scoring.py#L164) |
-| QFT study and sweep outcome summaries | Both classify the first event and use shared transmission-cost logic. The focused study returns rates and posterior curves. The sweep returns counts, accounts for resets, and can omit acceptance for partial check budgets. [Focused outcomes](qft_study.py#L74) · [Sweep masks](qft_sweep_scoring.py#L314) |
-| QFT sweep paths, finite calibration, and the conditional-information analysis | The first two share the scorer adapter already. They generate different readout or assumed-rate modes using different seed layouts. Conditional information retains the full posterior, which the sweep removes after computing declarations. [Sweep paths](qft_sweep.py#L51) · [Finite-calibration paths](qft_calibration.py#L92) · [Information analysis batch](../validation/qft_conditional_information.py#L44) |
-| QFT confirmation batches and confidence sensitivity | Both reproduce the screening and confirmation batch layout. The sweep yields cohorts based on the setting flag, and the sensitivity code returns the requested batch total at an explicit threshold. Any shared cohort primitive would need to keep the seed labels and screening prefix. [Sweep cohorts](qft_sweep.py#L74) · [Confidence sensitivity](../validation/qft_confidence_sensitivity.py#L48) |
-| Seed derivation in the QFT sweep and information bootstrap | Both hash purpose or case identifiers. The sweep uses four little-endian words as seed-sequence inputs, while the bootstrap uses one little-endian integer. A shared utility would need to preserve both stream derivations. [Sweep seed](qft_sweep.py#L46) · [Bootstrap seed](../validation/qft_conditional_information.py#L92) |
-| QFT phase factors and decoder circuits | The decoder uses the same Fourier phases with reversed wire indexing and builds Qiskit gates. The exchange uses its phase table in NumPy probability calculations. [Exchange phases](qft_exchange.py#L46) · [Decoder circuits](qft_decoder.py#L16) |
-| Pauli-channel composition in the exchange and drift demonstration | The exchange applies its coherence map to complex arrays. The drift demonstration composes rate pairs for a changing channel before calling the shared null decoder. [Exchange coherence](qft_exchange.py#L155) · [Drift channel composition](../future_work/qft_channel_drift.py#L59) |
+| QFT study and sweep outcome summaries | Both classify the first event and use shared transmission-cost logic. The focused study returns rates and posterior curves. The sweep returns counts, accounts for resets, and can omit acceptance for partial check budgets. [Focused outcomes](qft_study.py#L74) · [Sweep masks](qft_sweep_scoring.py#L312) |
+| QFT sweep and finite-calibration path configuration | Both call the same simulator and scorer adapter. Finite calibration draws one ideal-readout path bank with several assumed-rate cases and uses a separate seed layout for those cases. [Sweep paths](qft_sweep.py#L71) · [Finite-calibration paths](qft_calibration.py#L92) |
+| Seed derivation in the QFT sweep and information bootstrap | Both hash purpose or case identifiers. The sweep uses four little-endian words as seed-sequence inputs, while the bootstrap uses one little-endian integer. A shared utility would need to preserve both stream derivations. [Sweep seed](qft_sweep.py#L46) · [Bootstrap seed](../validation/qft_conditional_information.py#L76) |
+| QFT phase factors and decoder circuits | The decoder uses modular gate angles in reversed wire order. The exchange evaluates complex phase factors directly. Substituting the gate-angle calculation changes some floating-point values in the simulated phase table. [Exchange phases](qft_exchange.py#L48) · [Decoder circuits](qft_decoder.py#L16) |
+| Pauli-channel composition in the exchange and drift demonstration | The exchange applies a coherence map to complex arrays. The drift demonstration composes rates for a changing channel before calling the shared null decoder. Only the expression for the attenuation coefficient repeats. [Exchange coherence](qft_exchange.py#L157) · [Drift channel composition](../future_work/qft_channel_drift.py#L59) |
 
 ## Alarm statistics
 
@@ -60,10 +63,15 @@ The QFT tests had an exact copy of the integer-to-bit table generator. They now 
 
 | Function | What it does | Output |
 | --- | --- | --- |
-| [`standardize(values, centers, scales)`](alarm_statistics.py#L8) | Measures the distance from the noise baseline in standard deviations. The center and scale can vary by detector and decision point. | A standardized score for each input value. |
-| [`randomized_cutoff(samples, target)`](alarm_statistics.py#L24) | Chooses a cutoff on noise-only fitting scores and calculates the alarm probability at an exact tie. It fits each column independently along the trial axis. | The cutoff and tie probability for each detector or input column. The caller uses them to raise alarms. |
-| [`bernoulli_interval(errors, trials, tail_probability=0.025)`](alarm_statistics.py#L40) | Bounds the mean event probability from a count and trial total. The events can be check errors, alarms, or recoveries. | The lower and upper confidence endpoints for each count. |
-| [`lower(counts)`](alarm_statistics.py#L50) | Internal helper that evaluates the one-sided bound. The outer function calls it on the event count and its complement. | The lower endpoint for each supplied count. |
+| [`round_percentage_looks(horizon, fractions)`](alarm_statistics.py#L7) | Rounds each requested fractional position up to the next whole count, as in Equation (44) before clipping and deduplication. | Integer decision positions in the supplied order. |
+| [`jeffreys_rate(errors, trials)`](alarm_statistics.py#L12) | Applies the smoothed point estimate in Equation (6). | A scoring rate for each error count. |
+| [`check_error_weights(rates, out=None, where=True)`](alarm_statistics.py#L18) | Computes the weight in Equation (8) at the rates selected by the caller. | Weights for check scores and their normal moments. |
+| [`standardize(values, centers, scales)`](alarm_statistics.py#L24) | Measures the distance from the noise baseline in standard deviations. The center and scale can vary by detector and decision point. | A standardized score for each input value. |
+| [`randomized_cutoff(samples, target)`](alarm_statistics.py#L40) | Chooses a cutoff on noise-only fitting scores and calculates the alarm probability at an exact tie. It fits each column independently along the trial axis. | The cutoff and tie probability for each detector or input column. The caller uses them to raise alarms. |
+| [`exceeds_cutoff(scores, cutoff, tie_draws, tie_probability)`](alarm_statistics.py#L55) | Applies the strict cutoff and alarms on a tied score when its draw is below the tie probability. | Boolean alarm decision for each score. |
+| [`wilson_interval(events, trials)`](alarm_statistics.py#L61) | Calculates the fixed 95% binomial score interval in Equation (13). | Lower and upper confidence endpoints. |
+| [`bernoulli_interval(errors, trials, tail_probability=0.025)`](alarm_statistics.py#L73) | Bounds the mean event probability from a count and trial total. The events can be check errors, alarms, or recoveries. | The lower and upper confidence endpoints for each count. |
+| [`lower(counts)`](alarm_statistics.py#L83) | Internal helper that evaluates the one-sided bound. The outer function calls it on the event count and its complement. | The lower endpoint for each supplied count. |
 
 ### Equations
 
@@ -95,7 +103,7 @@ r=\operatorname{clip}_{[0,1]}\!\left(\frac{\alpha-p_{>}}{p_{=}}\right).
 \tag{3}
 $$
 
-The caller alarms above $c$ or at $c$ when a uniform draw falls below $r$. For example, with 2% of the fitting scores above $c$ and 8% equal to it, a 37.5% chance of alarming on a tie gives a 5% fitting rate in expectation. Held-out noise trials measure the achieved rate. [QFT fitting](qft_sweep_scoring.py#L193) · [BB84 fitting](bb84.py#L308)
+The caller alarms above $c$ or at $c$ when a uniform draw falls below $r$. For example, with 2% of the fitting scores above $c$ and 8% equal to it, a 37.5% chance of alarming on a tie gives a 5% fitting rate in expectation. Held-out noise trials measure the achieved rate. [QFT fitting](qft_sweep_scoring.py#L193) · [BB84 fitting](bb84.py#L303)
 
 For the confidence bounds, let $K=\sum_{i=1}^n B_i$ count events across independent Bernoulli trials with probabilities $p_i$. The interval targets $\bar p=n^{-1}\sum_i p_i$. For observed count $k>0$, define $\tau_k=I_{(k-1)/n}(k,n-k+1)$, where $I_x(a,b)$ is the regularized incomplete beta function. Let $\delta$ be the error probability allowed for each endpoint.
 
@@ -123,21 +131,21 @@ The trials may have unequal event probabilities. For example, 50 events in 1,000
 
 | Setting | Where it comes from |
 | --- | --- |
-| Centers and scales | QFT estimates them from noise-only fitting paths by check count. Scheduled BB84 uses noise-only moments based on the fitted error rates. [QFT](qft_sweep_scoring.py#L178) · [BB84](bb84.py#L269) |
-| Alarm target $\alpha$ | Both study notebooks normally use 0.05. The QFT sweep also accepts `--target-false-alarm`. With multiple decisions the target is the chance of any alarm in one noise-only session. [QFT notebook](../QFT_Repeated_Secret.ipynb) · [BB84 notebook](../BB84.ipynb) · [Sweep option](qft_sweep.py#L326) |
-| Interval tail $\delta$ | The helper accepts $0<\delta\le 0.25$ and defaults to 0.025 for an individual 95% interval. QFT calibration uses 0.0125 per tail for two rates. BB84 calibration uses 0.00625 for four rates. The report audit uses $0.05/(2d)$ per tail for a family of $d$ intervals. [QFT calibration](qft_calibration.py#L25) · [BB84 calibration](bb84_calibration.py#L25) · [Report audit](../validation/qft_sweep_uncertainty.py#L60) |
+| Centers and scales | QFT estimates them from noise-only fitting paths by check count. Scheduled BB84 uses noise-only moments based on the fitted error rates. [QFT](qft_sweep_scoring.py#L178) · [BB84](bb84.py#L266) |
+| Alarm target $\alpha$ | Both study notebooks normally use 0.05. The QFT sweep also accepts `--target-false-alarm`. With multiple decisions the target is the chance of any alarm in one noise-only session. [QFT notebook](../QFT_Repeated_Secret.ipynb) · [BB84 notebook](../BB84.ipynb) · [Sweep option](qft_sweep.py#L363) |
+| Interval tail $\delta$ | The helper accepts $0<\delta\le 0.25$ and defaults to 0.025 for an individual 95% interval. QFT calibration uses 0.0125 per tail for two rates. BB84 calibration uses 0.00625 for four rates. The report audit uses $0.05/(2d)$ per tail for a family of $d$ intervals. [QFT calibration](qft_calibration.py#L25) · [BB84 calibration](bb84_calibration.py#L32) · [Report audit](../validation/qft_sweep_uncertainty.py#L60) |
 
 ## BB84 calibration
 
-[`bb84_calibration.py`](bb84_calibration.py) asks how finite estimates of the four BB84 state error rates affect the detectors. It scores a common set of simulated trials using the true rates, rates estimated from finite samples, and the corners of a joint confidence region. Each score model fits its own alarm cutoff on the same independent noise-only sample. NumPy handles sampling and arrays, pandas builds the results table, `itertools.product` enumerates corner choices, and `pathlib.Path` locates the CSV. The script reuses sampling and scoring from [`bb84.py`](bb84.py) and the three functions from [Alarm statistics](#alarm-statistics).
+[`bb84_calibration.py`](bb84_calibration.py) asks how finite estimates of the four BB84 state error rates affect the detectors. It scores a common set of simulated trials using the true rates, rates estimated from finite samples, and the corners of a joint confidence region. Each score model fits its own alarm cutoff on the same independent noise-only sample. NumPy handles sampling and arrays, pandas builds the results table, `itertools.product` enumerates corner choices, and `pathlib.Path` locates the CSV. The script reuses sampling and scoring from [`bb84.py`](bb84.py) and rate estimation, percentage rounding, and alarm calibration from [Alarm statistics](#alarm-statistics).
 
 ### Functions and outputs
 
 | Function or entry point | What it does | Output |
 | --- | --- | --- |
-| [`_rate_models(rng, true_rates, config)`](bb84_calibration.py#L25) | Yields the known rates first. For each calibration size and fit, it samples four error counts, computes smoothed estimates and confidence endpoints, and yields each combination of endpoints. | Each case contains the model label, observations per state, fit number, four observed counts, and four rates Bob uses for scoring. `L` and `H` denote lower and upper endpoints in the order $Z0,Z1,X+,X-$. |
-| [`run()`](bb84_calibration.py#L41) | Loads the reference setting, generates independent calibration, cutoff, and evaluation samples, and replays pooled QBER, $U_2$, and $U_4$ under each rate model. | A `DataFrame` with one row per rate model, schedule, scenario, and detector. Each row gives the physical rates, scoring rates, fitted cutoff and tie probability, number of alarms, and trial total. |
-| [`python -m quantum_study.bb84_calibration`](bb84_calibration.py#L101) | Runs the study from the repository root and saves the results to the module's `OUTPUT` path. | The saved [calibration CSV](../validation/results/bb84_finite_calibration.csv). Calling `run()` directly returns the table in memory. |
+| [`_rate_models(rng, true_rates, config)`](bb84_calibration.py#L32) | Yields the known rates first. For each calibration size and fit, it samples four error counts, computes smoothed estimates and confidence endpoints, and yields each combination of endpoints. | Each case contains the model label, observations per state, fit number, four observed counts, and four rates Bob uses for scoring. `L` and `H` denote lower and upper endpoints in the order $Z0,Z1,X+,X-$. |
+| [`run()`](bb84_calibration.py#L48) | Loads the reference setting, generates independent calibration, cutoff, and evaluation samples, and replays pooled QBER, $U_2$, and $U_4$ under each rate model. | A `DataFrame` with one row per rate model, schedule, scenario, and detector. Each row gives the physical rates, scoring rates, fitted cutoff and tie probability, number of alarms, and trial total. |
+| [`python -m quantum_study.bb84_calibration`](bb84_calibration.py#L108) | Runs the study from the repository root and saves the results to the module's `OUTPUT` path. | The saved [calibration CSV](../validation/results/bb84_finite_calibration.csv). Calling `run()` directly returns the table in memory. |
 
 ### Equations
 
@@ -150,7 +158,7 @@ C_s\sim\operatorname{Binomial}(m,q_s),
 \tag{6}
 $$
 
-Equation (5) gives each interval $[L_s,H_s]$. Allocating the error across eight endpoints gives at least 95% joint coverage for the four rates in one fit. The script tests the known vector $q$, the estimate $\widehat q$ from each fit, and the $2^4=16$ endpoint combinations of $\prod_s[L_s,H_s]$. [Calibration cases](bb84_calibration.py#L25) · [Physical reference rates, §4](https://arxiv.org/abs/0901.0960)
+Equation (5) gives each interval $[L_s,H_s]$. Allocating the error across eight endpoints gives at least 95% joint coverage for the four rates in one fit. The script tests the known vector $q$, the estimate $\widehat q$ from each fit, and the $2^4=16$ endpoint combinations of $\prod_s[L_s,H_s]$. [Calibration cases](bb84_calibration.py#L32) · [Physical reference rates, §4](https://arxiv.org/abs/0901.0960)
 
 **Generate the simulated checks.** For interception fraction $f$ and Eve's probability $r$ of measuring in Z, the attack contributes a flip probability of $a_Z=f(1-r)/2$ in the Z basis and $a_X=fr/2$ in the X basis. The simulator combines the attack and background as independent flips. For each interval between decisions, with $h$ new retained checks, it draws state counts $N_s$ and mismatch counts $E_s$.
 
@@ -163,7 +171,7 @@ E_s\mid N_s&\sim\operatorname{Binomial}(N_s,p_s(f,r)).
 \tag{7}
 $$
 
-Here $b(s)$ is the basis of state $s$. The simulator draws the binomial counts independently given the state totals, adds counts across intervals, and always uses the physical $q_s$ in Equation (7). Each scoring model then processes the same checks. [Error and sampling model](bb84.py#L103) · [Accumulation](bb84.py#L250)
+Here $b(s)$ is the basis of state $s$. The simulator draws the binomial counts independently given the state totals, adds counts across intervals, and always uses the physical $q_s$ in Equation (7). Each scoring model then processes the same checks. [Error and sampling model](bb84.py#L111) · [Accumulation](bb84.py#L247)
 
 **Score the checks.** At a decision with $n$ retained checks, let $E_g$ and $N_g$ be the cumulative errors and checks in group $g$, and let $u_g$ be its assumed noise rate. The weighted rules use $w(u)=(1-2u)/[u(1-u)]$ for $0<u<1$.
 
@@ -174,7 +182,7 @@ T_{U_k}=\sum_{g=1}^{k} w(u_g)(E_g-N_gu_g),\quad k\in\{2,4\}.
 \tag{8}
 $$
 
-$U_2$ groups by basis and averages the two assumed state rates within each basis. $U_4$ groups by prepared state. With an assumed rate of zero or one, a group contributes zero for its expected outcome and $+\infty$ for an impossible one. Pooled QBER uses a plain mismatch fraction. [Detector scores](bb84.py#L117)
+$U_2$ groups by basis and averages the two assumed state rates within each basis. $U_4$ groups by prepared state. With an assumed rate of zero or one, a group contributes zero for its expected outcome and $+\infty$ for an impossible one. Pooled QBER uses a plain mismatch fraction. [Detector scores](bb84.py#L125)
 
 **Fit and apply Bob's alarm rule.** The final schedule uses the raw score at 100 checks. For scheduled decisions, let $\pi_g=1/k$ be the probability of group $g$ under uniform state sampling and let $\bar u$ be the mean of the four assumed state rates. The noise-only values supplied to Equation (1) are
 
@@ -194,7 +202,7 @@ $$
 \tag{10}
 $$
 
-That is the false-alarm rate at $f=0$ and detection power on intercepted trials. The rate models share evaluation paths and tie draws. The corner results measure sensitivity at those tested vectors. The 95% coverage applies to the rate region from Equation (6). [Noise-only moments](bb84.py#L158) · [Fitting and evaluation](bb84_calibration.py#L56)
+That is the false-alarm rate at $f=0$ and detection power on intercepted trials. The rate models share evaluation paths and tie draws. The corner results measure sensitivity at those tested vectors. The 95% coverage applies to the rate region from Equation (6). [Noise-only moments](bb84.py#L155) · [Fitting and evaluation](bb84_calibration.py#L63)
 
 ### Configuration in this project
 
@@ -207,7 +215,7 @@ That is the false-alarm rate at $f=0$ and detection power on intercepted trials.
 | Cutoff fit and evaluation | `TRIALS = 10_000` gives 10,000 noise-only sessions for cutoff fitting and 10,000 evaluation sessions per scenario. The preset supplies the 5% target for any noise-only alarm. |
 | Reproducibility | `SEED = 20261202` spawns separate random streams for rate estimation, cutoff fitting, and evaluation. |
 
-[Study settings](bb84_calibration.py#L19) · [Broad preset](bb84.py#L82)
+[Study settings](bb84_calibration.py#L26) · [Broad preset](bb84.py#L90)
 
 ### Saved result example
 
@@ -217,36 +225,35 @@ The CSV has 3,288 rows from 137 rate cases, two schedules, four scenarios, and t
 
 [`bb84.py`](bb84.py) compares how often three BB84 scores alarm on noise-only checks and on checks disturbed by partial intercept–resend. It samples already-sifted checks, so the budgets count basis-matched checks. The study measures false alarms, detection power, sensitivity to fitted noise rates, and the average number of checks used before an alarm or the cap. [BB84 notebook](../BB84.ipynb) · [Original proposal, §2](../report/QFT_QKD_With_Multiple_Eves.pdf)
 
-The module uses `dataclasses.dataclass` for configuration, `itertools.product` for the attack settings, NumPy for random sampling and arrays, pandas for tables, Matplotlib's `pyplot` and `PercentFormatter` for figures, and SciPy's `stats.norm` for normal tails. It imports `randomized_cutoff` and `standardize` from [Alarm statistics](#alarm-statistics). The notebook calls the runners and plotter. The finite-calibration study also reuses the sampling, scoring, and alarm helpers. The module has no command-line entry point. [Imports](bb84.py#L7) · [Calibration caller](bb84_calibration.py) · [Stopping-cost exporter](../validation/export_bb84_stopping_costs.py)
+The module uses `dataclasses.dataclass` for configuration, `itertools.product` for the attack settings, NumPy for random sampling and arrays, pandas for tables, Matplotlib's `pyplot` and `PercentFormatter` for figures, and SciPy's `stats.norm` for normal tails. It reuses weights, rate estimates, schedule rounding, intervals, and alarm decisions from [Alarm statistics](#alarm-statistics). The notebook calls the runners and plotter. The finite-calibration study also reuses the sampling, scoring, and alarm helpers. The module has no command-line entry point. [Imports](bb84.py#L7) · [Calibration caller](bb84_calibration.py) · [Stopping-cost exporter](../validation/export_bb84_stopping_costs.py)
 
 ### Functions and outputs
 
 | Function or class | What it does | Output |
 | --- | --- | --- |
-| [`_noise_profiles()`](bb84.py#L29) | Builds no-noise, reference, and synthetic noise profiles. | Ten distinct `(label, q_z, q_x)` tuples. |
-| [`BB84Config`](bb84.py#L50) | Groups the sweep settings, trial counts, budgets, alarm target, and seeds. | Frozen configuration. |
-| [`bb84_config(preset)`](bb84.py#L68) | Loads the quick or broad preset. | `BB84Config`. |
-| [`_attacked_rates(...)`](bb84.py#L103) | Combines physical background errors and interception-induced errors. | Four state mismatch probabilities in the order $Z0,Z1,X+,X-$. |
-| [`sample_checks(...)`](bb84.py#L108) | Draws retained check counts and then mismatch counts within each state. | Two arrays with shape trials × four states. |
-| [`_conditioned_score(...)`](bb84.py#L119) | Weights each group's observed minus expected mismatch count. | One score per trial. A mismatch count outside the fitted noise model's support yields $+\infty$. |
-| [`detector_scores(...)`](bb84.py#L131) | Evaluates pooled QBER, basis $U_2$, and state $U_4$ on common data. Reuses $U_2$ for $U_4$ when the two fitted state rates match within each basis. | Array of trials × three detector scores. |
-| [`_wilson(...)`](bb84.py#L146) | Computes pointwise binomial score intervals for the observed alarm counts. | Lower and upper 95% endpoints per detector. |
-| [`_normal_moments(...)`](bb84.py#L158) | Computes score means and standard deviations for a specified generating model and fitted scoring rates. | Two vectors with one value per detector. |
-| [`_normal_alarm(...)`](bb84.py#L186) | Approximates the chance of exceeding the fitted final cutoff. | One normal-tail approximation per detector, with a continuity and tie correction for pooled QBER. |
-| [`_fits(...)`](bb84.py#L208) | Adds the known-rate control and draws independent finite fits. | `(observations_per_state, fit_number, scoring_rates)` for each fit. |
-| [`_scenarios(...)`](bb84.py#L218) | Prepares the noise-only control and the interception fraction × Eve basis probability combinations. | `(intercept_fraction, eve_p_z, is_attack)` for each case. |
-| [`run_terminal(config)`](bb84.py#L225) | Runs one final decision at each budget. | Results table with `alarm_rate`, `cutoff`, four scoring rates, and `normal_approximation`. |
-| [`summarize_calibration(results)`](bb84.py#L231) | Groups final-only rows from finite fits by experimental setting and detector. | Mean, minimum, maximum, and sample standard deviation of alarm rates across fits, plus mean normal approximation. |
-| [`_sample_looks(...)`](bb84.py#L250) | Samples increments between decisions and sums them through each decision. | Two arrays, each with shape trials × decisions × four states. |
-| [`_scores_at_looks(...)`](bb84.py#L262) | Applies the three scores to the cumulative counts at each decision. | Array of trials × decisions × three detectors. |
-| [`_null_standardization(...)`](bb84.py#L269) | Uses the fitted-rate noise model to put scores at different decisions on a comparable scale. | Assumed null means and standard deviations for each decision and detector. |
-| [`_alarm_outcomes(...)`](bb84.py#L279) | Applies strict and randomized tie decisions and finds the earliest alarm or cap. | Alarm indicators and stopping counts, both shaped trials × detectors. |
-| [`_run(config, cumulative)`](bb84.py#L289) | Generates independent sample banks, fits rules on noise-only cutoff trials, and evaluates each rule on held-out trials. | One row per profile, budget, fit, scenario, and detector. |
-| [`run_cumulative(config)`](bb84.py#L393) | Runs decisions at the specified fractions of each budget. Fits one cutoff per rule to the greatest standardized score across decisions. | Results table with `any_alarm_rate`, `maximum_cutoff`, and `look_counts`. |
-| [`_selected(...)`](bb84.py#L399) | Selects one profile, calibration size, fit, and available Eve basis probability. Recognizes the earlier name `2% mean, higher X` for `Erven reference`. | Rows for the selected profile and fit, including the common noise-only control. |
-| [`plot_alarm_curves(...)`](bb84.py#L415) | Plots the chosen attack curves with Wilson bands, a held-out noise point at $f=0$, and a target line. Adds dashed normal curves for final-only decisions. | Figure and held-out false-alarm table by budget and detector. |
+| [`_noise_profiles()`](bb84.py#L37) | Builds no-noise, reference, and synthetic noise profiles. | Ten distinct `(label, q_z, q_x)` tuples. |
+| [`BB84Config`](bb84.py#L58) | Groups the sweep settings, trial counts, budgets, alarm target, and seeds. | Frozen configuration. |
+| [`bb84_config(preset)`](bb84.py#L76) | Loads the quick or broad preset. | `BB84Config`. |
+| [`_attacked_rates(...)`](bb84.py#L111) | Combines physical background errors and interception-induced errors. | Four state mismatch probabilities in the order $Z0,Z1,X+,X-$. |
+| [`sample_checks(...)`](bb84.py#L116) | Draws retained check counts and then mismatch counts within each state. | Two arrays with shape trials × four states. |
+| [`_conditioned_score(...)`](bb84.py#L127) | Weights each group's observed minus expected mismatch count. | One score per trial. A mismatch count outside the fitted noise model's support yields $+\infty$. |
+| [`detector_scores(...)`](bb84.py#L139) | Evaluates pooled QBER, basis $U_2$, and state $U_4$ on common data. Reuses $U_2$ for $U_4$ when the two fitted state rates match within each basis. | Array of trials × three detector scores. |
+| [`_normal_moments(...)`](bb84.py#L155) | Computes score means and standard deviations for a specified generating model and fitted scoring rates. | Two vectors with one value per detector. |
+| [`_normal_alarm(...)`](bb84.py#L183) | Approximates the chance of exceeding the fitted final cutoff. | One normal-tail approximation per detector, with a continuity and tie correction for pooled QBER. |
+| [`_fits(...)`](bb84.py#L205) | Adds the known-rate control and draws independent finite fits. | `(observations_per_state, fit_number, scoring_rates)` for each fit. |
+| [`_scenarios(...)`](bb84.py#L215) | Prepares the noise-only control and the interception fraction × Eve basis probability combinations. | `(intercept_fraction, eve_p_z, is_attack)` for each case. |
+| [`run_terminal(config)`](bb84.py#L222) | Runs one final decision at each budget. | Results table with `alarm_rate`, `cutoff`, four scoring rates, and `normal_approximation`. |
+| [`summarize_calibration(results)`](bb84.py#L228) | Groups final-only rows from finite fits by experimental setting and detector. | Mean, minimum, maximum, and sample standard deviation of alarm rates across fits, plus mean normal approximation. |
+| [`_sample_looks(...)`](bb84.py#L247) | Samples increments between decisions and sums them through each decision. | Two arrays, each with shape trials × decisions × four states. |
+| [`_scores_at_looks(...)`](bb84.py#L259) | Applies the three scores to the cumulative counts at each decision. | Array of trials × decisions × three detectors. |
+| [`_null_standardization(...)`](bb84.py#L266) | Uses the fitted-rate noise model to put scores at different decisions on a comparable scale. | Assumed null means and standard deviations for each decision and detector. |
+| [`_alarm_outcomes(...)`](bb84.py#L276) | Applies strict and randomized tie decisions and finds the earliest alarm or cap. | Alarm indicators and stopping counts, both shaped trials × detectors. |
+| [`_run(config, cumulative)`](bb84.py#L284) | Generates independent sample banks, fits rules on noise-only cutoff trials, and evaluates each rule on held-out trials. | One row per profile, budget, fit, scenario, and detector. |
+| [`run_cumulative(config)`](bb84.py#L388) | Runs decisions at the specified fractions of each budget. Fits one cutoff per rule to the greatest standardized score across decisions. | Results table with `any_alarm_rate`, `maximum_cutoff`, and `look_counts`. |
+| [`_selected(...)`](bb84.py#L394) | Selects one profile, calibration size, fit, and available Eve basis probability. Recognizes the earlier name `2% mean, higher X` for `Erven reference`. | Rows for the selected profile and fit, including the common noise-only control. |
+| [`plot_alarm_curves(...)`](bb84.py#L410) | Plots the chosen attack curves with Wilson bands, a held-out noise point at $f=0$, and a target line. Adds dashed normal curves for final-only decisions. | Figure and held-out false-alarm table by budget and detector. |
 
-Both runners report the physical rates, fitted cutoff's tie probability, alarm count, trial denominator, Wilson bounds, and stopping costs. Detection power is the fraction of attacked trials with an alarm. False-alarm rate uses the same fraction on held-out noise-only trials. The notebook uses `summarize_calibration` on final-only results because the scheduled table has a different rate column and no normal approximation. [Result columns](bb84.py#L347) · [Notebook calls](../BB84.ipynb)
+Both runners report the physical rates, fitted cutoff's tie probability, alarm count, trial denominator, Wilson bounds, and stopping costs. Detection power is the fraction of attacked trials with an alarm. False-alarm rate uses the same fraction on held-out noise-only trials. The notebook uses `summarize_calibration` on final-only results because the scheduled table has a different rate column and no normal approximation. [Result columns](bb84.py#L342) · [Notebook calls](../BB84.ipynb)
 
 ### Equations
 
@@ -265,7 +272,7 @@ $$
 \tag{11}
 $$
 
-The two terms in the weighted variance capture mismatch variation within states and the random mix of prepared states. When all fitted groups are deterministic and match the generating rates, the weighted score has zero mean and zero variance. When a deterministic group can receive an impossible count under the generating model, its infinite score makes the weighted moments undefined. For scheduled standardization, the code computes Equation (9) under the fitted-rate null, sets the weighted centers to zero, and treats an undefined scale as zero. Equation (1) handles a zero scale. [Moment calculation](bb84.py#L158) · [Scheduled standardization](bb84.py#L269)
+The two terms in the weighted variance capture mismatch variation within states and the random mix of prepared states. When all fitted groups are deterministic and match the generating rates, the weighted score has zero mean and zero variance. When a deterministic group can receive an impossible count under the generating model, its infinite score makes the weighted moments undefined. For scheduled standardization, the code computes Equation (9) under the fitted-rate null, sets the weighted centers to zero, and treats an undefined scale as zero. Equation (1) handles a zero scale. [Moment calculation](bb84.py#L155) · [Scheduled standardization](bb84.py#L266)
 
 **Alarm probability at the final decision.** Let $c$ be the cutoff, $\rho$ its tie probability, and $\Phi$ the standard normal CDF. Given $\sigma>0$, define $b_\pm=(nc\pm 0.5-n\mu)/(n\sigma)$ for pooled QBER, in mismatch-count units. The normal approximations are
 
@@ -279,7 +286,7 @@ P_{U_k}^{\mathrm{normal}}(\mathrm{alarm})
 \tag{12}
 $$
 
-If $\sigma=0$, the code returns the exact alarm probability $\mathbf 1\{\mu>c\}+\rho\,\mathbf 1\{\mu=c\}$. With known rates and noiseless checks, the score and cutoff are both zero, so the probability equals $\rho$. The approximation is undefined when $\sigma$ is undefined. For the empirical rate, the final rule calibrates its raw score with Equations (2)–(3). The scheduled rule first standardizes each score and calibrates the maximum across decisions, so its target applies to any alarm in one session. Both measure alarm probability with Equation (10). [Normal-tail motivation, §III.A](https://dl.ifip.org/db/conf/ondm/ondm2023/1570879964.pdf) · [Tail calculation](bb84.py#L186) · [Cutoff fitting](bb84.py#L314)
+If $\sigma=0$, the code returns the exact alarm probability $\mathbf 1\{\mu>c\}+\rho\,\mathbf 1\{\mu=c\}$. With known rates and noiseless checks, the score and cutoff are both zero, so the probability equals $\rho$. The approximation is undefined when $\sigma$ is undefined. For the empirical rate, the final rule calibrates its raw score with Equations (2)–(3). The scheduled rule first standardizes each score and calibrates the maximum across decisions, so its target applies to any alarm in one session. Both measure alarm probability with Equation (10). [Normal-tail motivation, §III.A](https://dl.ifip.org/db/conf/ondm/ondm2023/1570879964.pdf) · [Tail calculation](bb84.py#L183) · [Cutoff fitting](bb84.py#L309)
 
 **Sampling interval.** For $\widehat p=A/R$ from $A$ alarms in $R$ evaluation trials, set $z=1.959963984540054$. The Wilson interval uses these lower and upper endpoints, clipped to $[0,1]$.
 
@@ -289,7 +296,7 @@ z\sqrt{\widehat p(1-\widehat p)/R+z^2/(4R^2)}}{1+z^2/R}.
 \tag{13}
 $$
 
-Each pointwise interval holds the fitted rule fixed. The variation across estimated rules is summarized separately by `summarize_calibration`. [Wilson interval](https://doi.org/10.1080/01621459.1927.10502953) · [Implementation](bb84.py#L146)
+Each pointwise interval holds the fitted rule fixed. The variation across estimated rules is summarized separately by `summarize_calibration`. [Wilson interval](https://doi.org/10.1080/01621459.1927.10502953) · [Shared implementation](alarm_statistics.py#L61)
 
 **Checks and transmitted signals.** Let $\ell_1<\cdots<\ell_J$ be the retained checks at each decision, and $A_{ij}$ indicate that session $i$ alarms at decision $j$ according to Equation (10)'s per-decision rule with the same $U_i$ at every decision. The runners report the sum and mean stopping counts and convert the mean to an expected signal count.
 
@@ -300,7 +307,7 @@ H_i=\min\big(\{\ell_j : A_{ij}=1\}\cup\{\ell_J\}\big),
 \tag{14}
 $$
 
-The factor of two assumes independent uniform basis choices, which match with probability $1/2$. The model does not simulate the discarded transmissions. Every final-only trial uses its full check budget. [Stopping decision](bb84.py#L279) · [Cost calculation](bb84.py#L371)
+The factor of two assumes independent uniform basis choices, which match with probability $1/2$. The model does not simulate the discarded transmissions. Every final-only trial uses its full check budget. [Stopping decision](bb84.py#L276) · [Cost calculation](bb84.py#L366)
 
 ### Configuration in this project
 
@@ -314,9 +321,9 @@ The factor of two assumes independent uniform basis choices, which match with pr
 | Final-only cutoff / evaluation | 3,000 noise-only cutoff trials / 3,000 evaluation trials per scenario. | 5,000 / 5,000. |
 | Scheduled cutoff / evaluation | 2,000 / 2,000. | 3,000 / 3,000. |
 
-Both presets add one noise-only scenario, a known-rate control indexed by size 0 and fit 1, and a 5% false-alarm target. The budgets are 20, 50, and 100 retained checks. With fractions $(0.25,0.50,1)$ and rounding up, the scheduled decisions are $(5,10,20)$, $(13,25,50)$, and $(25,50,100)$. The final-only and scheduled modes use seeds 20261031 and 20261101, respectively. Each spawns separate streams for the rate fits, cutoff bank, noise-only evaluation, and attacked evaluation. Fits are reused across budgets for a profile. For a given profile, budget, and scenario, detectors and fits share evaluation counts and one tie draw per session. [Preset definitions](bb84.py#L49) · [Seed and sample reuse](bb84.py#L289) · [Reference rates from source visibility, §4](https://arxiv.org/abs/0901.0960)
+Both presets add one noise-only scenario, a known-rate control indexed by size 0 and fit 1, and a 5% false-alarm target. The budgets are 20, 50, and 100 retained checks. With fractions $(0.25,0.50,1)$ and rounding up, the scheduled decisions are $(5,10,20)$, $(13,25,50)$, and $(25,50,100)$. The final-only and scheduled modes use seeds 20261031 and 20261101, respectively. Each spawns separate streams for the rate fits, cutoff bank, noise-only evaluation, and attacked evaluation. Fits are reused across budgets for a profile. For a given profile, budget, and scenario, detectors and fits share evaluation counts and one tie draw per session. [Preset definitions](bb84.py#L57) · [Seed and sample reuse](bb84.py#L284) · [Reference rates from source visibility, §4](https://arxiv.org/abs/0901.0960)
 
-The notebook displays Erven reference, fit 1 at 1,000 observations per state, and $r=0.5$ by default. `TARGET_FALSE_ALARM` changes cutoff fitting. `POWER_REFERENCE` controls an 80% plot guide. If `VIEW_EVE_P_Z` is absent from the preset, the notebook replaces the quick basis probability or appends it to the broad sweep. For custom budgets, use increasing decision counts through the full budget and leave the noise-only $f=0$ case to the runner. [Notebook configuration](../BB84.ipynb#configuration) · [Scenario and stopping behavior](bb84.py#L218)
+The notebook displays Erven reference, fit 1 at 1,000 observations per state, and $r=0.5$ by default. `TARGET_FALSE_ALARM` changes cutoff fitting. `POWER_REFERENCE` controls an 80% plot guide. If `VIEW_EVE_P_Z` is absent from the preset, the notebook replaces the quick basis probability or appends it to the broad sweep. For custom budgets, use increasing decision counts through the full budget and leave the noise-only $f=0$ case to the runner. [Notebook configuration](../BB84.ipynb#configuration) · [Scenario and stopping behavior](bb84.py#L215)
 
 ### Saved result example
 
@@ -362,7 +369,7 @@ $$
 \tag{15}
 $$
 
-Conditional on $K_i=k$, $V_i$ is uniform over the $\binom{T-1}{k-1}$ subsets of $k-1$ distinct attempts from $1,\ldots,T-1$. The code processes a padded final attempt once. Randomization affects both the timing and the number of decisions. [Schedule generators](qft_sweep_grid.py#L37) · [Skipping padded decisions](qft_sweep_scoring.py#L250)
+Conditional on $K_i=k$, $V_i$ is uniform over the $\binom{T-1}{k-1}$ subsets of $k-1$ distinct attempts from $1,\ldots,T-1$. The code processes a padded final attempt once. Randomization affects both the timing and the number of decisions. [Schedule generators](qft_sweep_grid.py#L39) · [Skipping padded decisions](qft_sweep_scoring.py#L250)
 
 **Accumulated evidence.** For session $i$ and attempt $t$, let $e_{itj}$ be the mismatch indicator of retained check $j$. The number of retained checks per attempt is $C=\max(4,w-4)$ for block width $w$. Let $p^0_{itb}$ be the noise-only probability of the observed check pattern for block $b$. If $\varepsilon=\texttt{np.finfo(float).eps}$ and $\eta=\texttt{np.finfo(float).tiny}$, the code sets $\widetilde p_{itb}=1$ for $p^0_{itb}\ge 1-16\varepsilon$ and $\widetilde p_{itb}=\max(p^0_{itb},\eta)$ otherwise. It then forms running totals.
 
@@ -373,7 +380,7 @@ D^{\mathrm{pool}}_{it}=\sum_{j=1}^{C}e_{itj},
 \tag{16}
 $$
 
-The pooled total counts mismatches. Joint-check surprisal sums how unexpected each block's check pattern was under the known-rate noise model, in natural-log units. Bob uses the disclosed check positions and values and his phases, and the model averages over the unknown payload. This runner fits those two detectors. The notebook's `COMPARE_PREPARED_STATE` option applies to its separate focused study. [QFT exchange and checks, §§4.1 and 6.1](https://arxiv.org/abs/2404.12507v2) · [Check count](qft_exchange.py#L402) · [Joint score](qft_exchange.py#L658) · [Running totals](qft_study.py#L55)
+The pooled total counts mismatches. Joint-check surprisal sums how unexpected each block's check pattern was under the known-rate noise model, in natural-log units. Bob uses the disclosed check positions and values and his phases, and the model averages over the unknown payload. This runner fits those two detectors. The notebook's `COMPARE_PREPARED_STATE` option applies to its separate focused study. [QFT exchange and checks, §§4.1 and 6.1](https://arxiv.org/abs/2404.12507v2) · [Check count](qft_exchange.py#L401) · [Joint score](qft_exchange.py#L657) · [Running totals](qft_study.py#L55)
 
 **Fit the cutoff.** For one detector, let $M$ be the number of fitting paths. For each attempt $\ell$ the fit uses population-form sample moments across the noise-only paths. For fitting session $i$ it evaluates the largest standardized score at that session's scheduled decisions.
 
@@ -427,7 +434,7 @@ $$
 \tag{21}
 $$
 
-Rejection uses $D_i=\mathbf 1\{B_i\le T\}$ for reject-on-alarm or $D_i=A_{iT}$ for reset-on-interim-alarm. The strict timing count $R^{\mathrm{early}}_i$ and the acceptance count in Equation (21) answer different questions. [Declaration](qft_sweep_scoring.py#L67) · [Stopping Eve's interception](qft_exchange.py#L691) · [Acceptance formulas](qft_alarm.py#L120)
+Rejection uses $D_i=\mathbf 1\{B_i\le T\}$ for reject-on-alarm or $D_i=A_{iT}$ for reset-on-interim-alarm. The strict timing count $R^{\mathrm{early}}_i$ and the acceptance count in Equation (21) answer different questions. [Declaration](qft_sweep_scoring.py#L67) · [Stopping Eve's interception](qft_exchange.py#L690) · [Acceptance formulas](qft_alarm.py#L120)
 
 ### Configuration in this project
 
@@ -440,7 +447,7 @@ Rejection uses $D_i=\mathbf 1\{B_i\le T\}$ for reject-on-alarm or $D_i=A_{iT}$ f
 | `readout_errors` | Function default $(0,0)$. The notebook currently enables the saved Fez control rates $(P(1\mid0),P(0\mid1))$ and refits the rule with those simulated assignment errors. |
 | `seed` | 20261122. Five child streams separate fitting, noise evaluation, attacks, schedules, and tie draws. Each coalition gets its own child seed in the supplied order. Separate endpoint RNGs keep Bob's assignment draws from changing Eve's sampled path. Attack schedules and tie draws are reused across coalition sizes. |
 
-The notebook's `RUN_ALARM_COMPARISON` flag enables this section by default. Recovery confidence is fixed at 99% in this runner. [Runner defaults and validation](qft_alarm.py#L49) · [Notebook configuration](../QFT_Repeated_Secret.ipynb) · [Pauli sampling](qft_exchange.py#L57) · [Saved Fez control counts](../results/gate_baseline_hardware.json)
+The notebook's `RUN_ALARM_COMPARISON` flag enables this section by default. Recovery confidence is fixed at 99% in this runner. [Runner defaults and validation](qft_alarm.py#L49) · [Notebook configuration](../QFT_Repeated_Secret.ipynb) · [Pauli sampling](qft_exchange.py#L59) · [Saved Fez control counts](../results/gate_baseline_hardware.json)
 
 ### Saved result example
 
@@ -448,7 +455,7 @@ An in-memory replay reproduced the earlier 1,024-trial timing diagnostic. With i
 
 ### Dependency overlap
 
-NumPy already handles broadcasting, reductions, and sampling. The local helpers add rules for mandatory final decisions, cutoffs on schedule maxima, ties, and resets. `numpy.quantile` can compute a threshold, but the shared cutoff helper also computes the alarm probability for tied values. `scipy.stats.zscore` estimates moments from its input, while the replay needs moments from a separate noise-only fit and an explicit zero-scale rule. The paired sweep already shares the schedule generators and lower-level scoring functions. Its replay indexes the tie draws by reset count. This runner indexes them by the position of the decision that caused the reset. Reusing the paired sweep's higher-level replay as written would change the seeded comparison. [Schedule helpers](qft_sweep_grid.py#L37) · [Tie behavior](qft_sweep_scoring.py#L274) · [Shared statistical helpers](alarm_statistics.py#L8)
+NumPy already handles broadcasting, reductions, and sampling. The local helpers add rules for mandatory final decisions, cutoffs on schedule maxima, ties, and resets. `numpy.quantile` can compute a threshold, but the shared cutoff helper also computes the alarm probability for tied values. `scipy.stats.zscore` estimates moments from its input, while the replay needs moments from a separate noise-only fit and an explicit zero-scale rule. The paired sweep already shares the schedule generators and lower-level scoring functions. Its replay indexes the tie draws by reset count. This runner indexes them by the position of the decision that caused the reset. Reusing the paired sweep's higher-level replay as written would change the seeded comparison. [Schedule helpers](qft_sweep_grid.py#L39) · [Tie behavior](qft_sweep_scoring.py#L272) · [Shared statistical helpers](alarm_statistics.py#L24)
 
 ## QFT finite calibration
 
@@ -464,9 +471,9 @@ NumPy already handles broadcasting, reductions, and sampling. The local helpers 
 | [`run_qft_calibration_sensitivity(...)`](qft_calibration.py#L155) | Draws the rate cases and runs independent cutoff-fit, holdout, and attack path banks. Fits each rule, replays the reject-on-alarm policy, and orders the results. | A 231-row, 56-column `DataFrame` and a CSV written to the configured output path. |
 | [`main(argv=None)`](qft_calibration.py#L209) | Parses the trial count, seed, and output path for `python -m quantum_study.qft_calibration`. | Writes the CSV and prints its row count and path. |
 
-**Dependencies.** `argparse` reads command-line options, `pathlib.Path` handles the export path, NumPy supplies random streams and calibration draws, and pandas assembles and writes the table. [`alarm_statistics.py`](alarm_statistics.py) supplies the Bernoulli bounds. [`qft_exchange.py`](qft_exchange.py#L764) generates shared paths with different scoring rates. [`qft_sweep_grid.py`](qft_sweep_grid.py#L54) describes the physical setting. [`qft_sweep_scoring.py`](qft_sweep_scoring.py#L67) supplies declaration timing, schedule construction, rule fitting and replay, and outcome counts. The report and model notes use the CSV. [Imports](qft_calibration.py#L8) · [Report results](../report/Final_Report.tex#L322)
+**Dependencies.** `argparse` reads command-line options, `pathlib.Path` handles the export path, NumPy supplies random streams and calibration draws, and pandas assembles and writes the table. [`alarm_statistics.py`](alarm_statistics.py) supplies Jeffreys estimates and Bernoulli bounds. [`qft_exchange.py`](qft_exchange.py#L763) generates shared paths with different scoring rates. [`qft_sweep_grid.py`](qft_sweep_grid.py#L56) describes the physical setting. [`qft_sweep_scoring.py`](qft_sweep_scoring.py#L67) supplies declaration timing, schedule construction, rule fitting and replay, and outcome counts. The report and model notes use the CSV. [Imports](qft_calibration.py#L8) · [Report results](../report/Final_Report.tex#L322)
 
-The export includes the fit and held-out trial counts, recovered and incorrect declaration counts before alarm, alarm counts, inconclusive sessions, and mean checks and transmissions. It reports final agreement, accepted sessions, and exposed keys only for the complete 400-check schedule. Earlier check budgets leave those fields blank because final agreement is available at the end of the full simulated exchange. [Export fields](qft_calibration.py#L119) · [Full-session acceptance condition](qft_sweep_scoring.py#L314)
+The export includes the fit and held-out trial counts, recovered and incorrect declaration counts before alarm, alarm counts, inconclusive sessions, and mean checks and transmissions. It reports final agreement, accepted sessions, and exposed keys only for the complete 400-check schedule. Earlier check budgets leave those fields blank because final agreement is available at the end of the full simulated exchange. [Export fields](qft_calibration.py#L119) · [Full-session acceptance condition](qft_sweep_scoring.py#L312)
 
 ### Equations
 
@@ -479,7 +486,7 @@ C_a\sim\operatorname{Binomial}(m,q_a),
 \tag{22}
 $$
 
-Equations (4)–(5) give endpoints $[L_a,U_a]$ using tail probability $\delta$. The union bound gives at least 95% joint coverage for $[L_Z,U_Z]\times[L_X,U_X]$ for one calibration draw. The runner evaluates $(\widehat q_Z,\widehat q_X)$ and the four combinations in $\{L_Z,U_Z\}\times\{L_X,U_X\}$ for each $m$, plus the known pair. The coverage applies to the two rates. The corner evaluations give performance at the tested pairs. Each pair must be nonnegative and sum to at most one, which all saved cases satisfy. [Rate cases](qft_calibration.py#L40) · [Score-rate validation](qft_exchange.py#L457) · [Bernoulli bounds, Appendix IV, Equation (60)](https://arxiv.org/abs/2410.04095)
+Equations (4)–(5) give endpoints $[L_a,U_a]$ using tail probability $\delta$. The union bound gives at least 95% joint coverage for $[L_Z,U_Z]\times[L_X,U_X]$ for one calibration draw. The runner evaluates $(\widehat q_Z,\widehat q_X)$ and the four combinations in $\{L_Z,U_Z\}\times\{L_X,U_X\}$ for each $m$, plus the known pair. The coverage applies to the two rates. The corner evaluations give performance at the tested pairs. Each pair must be nonnegative and sum to at most one, which all saved cases satisfy. [Rate cases](qft_calibration.py#L40) · [Score-rate validation](qft_exchange.py#L456) · [Bernoulli bounds, Appendix IV, Equation (60)](https://arxiv.org/abs/2410.04095)
 
 **Score each retained check.** In a scoring case $c$, Bob uses rates $u_c$ to compute a noise-only marginal mismatch probability $\theta_{c,j}$ for retained check $j$ in its block. He also computes the probability $p_{c,1:j}$ of observing the block's check prefix through $j$, given his phases and the disclosed check positions and values, averaging over the unknown payload. Let $e_j$ be the observed mismatch indicator. Set $s_{c,0}=0$ at the start of each block and let $s_{c,j}=-\log\widetilde p_{c,1:j}$, with the same clipping rule as in Equation (16).
 
@@ -492,7 +499,7 @@ D^{\mathrm{prepared}}_{c,j}
 \tag{23}
 $$
 
-The prepared-state formula applies for $16\varepsilon<\theta_{c,j}<1-16\varepsilon$, with machine precision $\varepsilon$ as in Equation (16). Outside that range an outcome matching the near-deterministic prediction contributes zero and the other outcome contributes $+\infty$. The cumulative detector score sums increments through the current retained check. The shared fit estimates Equation (17)'s moments on finite totals, using zero center and scale if none are finite. The fitting maximum uses the actual score, including infinities, and Equations (2)–(3) handle cutoff ties. Pooled scoring reuses the same observed mismatch sequence for every model, so it is insensitive to the assumed rate pair here. [Check increment functions](qft_exchange.py#L349) · [Null moments and fitting](qft_sweep_scoring.py#L164)
+The prepared-state formula applies for $16\varepsilon<\theta_{c,j}<1-16\varepsilon$, with machine precision $\varepsilon$ as in Equation (16). Outside that range an outcome matching the near-deterministic prediction contributes zero and the other outcome contributes $+\infty$. The cumulative detector score sums increments through the current retained check. The shared fit estimates Equation (17)'s moments on finite totals, using zero center and scale if none are finite. The fitting maximum uses the actual score, including infinities, and Equations (2)–(3) handle cutoff ties. Pooled scoring reuses the same observed mismatch sequence for every model, so it is insensitive to the assumed rate pair here. [Check increment functions](qft_exchange.py#L351) · [Null moments and fitting](qft_sweep_scoring.py#L164)
 
 **Compare Bob's alarm time and Eve's declaration time.** Each full attempt contains four retained checks in this setting. Let $\tau_i$ be Eve's first declaration attempt from Equation (20), $\widehat k_i$ her guess, and $k_i$ the true key. At a check-budget $b$, Bob's first alarm $B_{ci}$ is measured in retained checks and uses $b+1$ if he never alarms for that budget. Eve can declare after a full attempt, so the count uses
 
@@ -502,7 +509,7 @@ R_{ci}=\mathbf 1\{4\tau_i\le b,\ 4\tau_i<B_{ci},\
 \tag{24}
 $$
 
-An alarm on the same check as the declaration counts for Bob. The `checks_final` schedules use budgets 20, 50, and 100. Their `checks_scheduled` counterparts use the fractions in Equation (15). The `attempt_25_50_100` row converts those three attempt numbers to 100, 200, and 400 retained checks. [Schedule construction](qft_sweep_scoring.py#L109) · [First events in check units](qft_sweep_scoring.py#L306)
+An alarm on the same check as the declaration counts for Bob. The `checks_final` schedules use budgets 20, 50, and 100. Their `checks_scheduled` counterparts use the fractions in Equation (15). The `attempt_25_50_100` row converts those three attempt numbers to 100, 200, and 400 retained checks. [Schedule construction](qft_sweep_scoring.py#L109) · [First events in check units](qft_sweep_scoring.py#L304)
 
 **Report rates and differences.** Let $N_0$ be the held-out noise-only count and $N_1$ the attacked trial count. For a fixed model and detector/schedule/budget combination, the export reports
 
@@ -513,7 +520,7 @@ $$
 \tag{25}
 $$
 
-For each metric $Y\in\{F,A,R\}$ the exported difference is $\widehat Y_c-\widehat Y_{\mathrm{known}}$, matched by detector, schedule, and budget. These are descriptive differences for the shared trials. The reject policy stops at Bob's first alarm or the budget. In this two-qubit layout each retained check represents a completed block with one check bit and one payload bit, sent on both legs, so the mean qubit transmissions equals four times the mean retained checks. [Rate and difference columns](qft_calibration.py#L142) · [Transmission costs](qft_sweep_scoring.py#L355)
+For each metric $Y\in\{F,A,R\}$ the exported difference is $\widehat Y_c-\widehat Y_{\mathrm{known}}$, matched by detector, schedule, and budget. These are descriptive differences for the shared trials. The reject policy stops at Bob's first alarm or the budget. In this two-qubit layout each retained check represents a completed block with one check bit and one payload bit, sent on both legs, so the mean qubit transmissions equals four times the mean retained checks. [Rate and difference columns](qft_calibration.py#L142) · [Transmission costs](qft_sweep_scoring.py#L353)
 
 ### Configuration in this project
 
@@ -610,48 +617,48 @@ Reaggregating all 40 raw histograms from Fez job `dc7ki54qtr3c73bcns10` reproduc
 
 ### Dependency overlap
 
-The circuit builder already uses Qiskit's full `QFTGate` and `.inverse()`. Its explicit H-and-phase preparation fixes the operations before the decoder for this benchmark. The exchange simulator's `_rotations()` represents the same Fourier phases in the opposite wire order and uses those factors to compute measurement probabilities. The two modules use those phases through different APIs. [Circuit construction](qft_decoder.py#L33) · [Exchange phase factors](qft_exchange.py#L46)
+The circuit builder already uses Qiskit's full `QFTGate` and `.inverse()`. Its explicit H-and-phase preparation fixes the operations before the decoder for this benchmark. The exchange simulator's `_rotations()` represents the same Fourier phases in the opposite wire order and uses those factors to compute measurement probabilities. The two modules use those phases through different APIs. [Circuit construction](qft_decoder.py#L33) · [Exchange phase factors](qft_exchange.py#L48)
 
 Qiskit's `Counts.int_outcomes()` converts a histogram's keys to integers. The summary still needs to pair each histogram with its expected word, validate the input, and pool denominators across circuits. The explicit measurement call preserves the classical register `c` used by the hardware result reader. Qiskit's default `measure_all()` would add a separate `meas` register. [Qiskit Counts API](https://docs.quantum.ibm.com/api/qiskit/qiskit.result.Counts) · [Summary validation](qft_decoder.py#L49) · [Notebook result reader](../Gate_Baseline.ipynb#L290)
 
 ## QFT exchange simulation
 
-[`qft_exchange.py`](qft_exchange.py) generates repeated-secret trials. Bob prepares phase-scrambled qubits, Alice encodes the same four-bit secret with fresh hidden checks, and Bob undoes his phases and decodes. The simulator adds link noise and sequential intercept–resend on both legs. It returns the check scores, optional Eve posteriors, and final key agreement for each trial. The study and sweep runners fit alarm rules and decide which outcomes count as recovery before alarm or exposure of a key Bob accepts. [Exchange protocol, §§4.1 and 6.1](https://arxiv.org/abs/2404.12507v2) · [Original proposal, §2](../report/QFT_QKD_With_Multiple_Eves.pdf) · [Outcome processing](qft_sweep_scoring.py#L314)
+[`qft_exchange.py`](qft_exchange.py) generates repeated-secret trials. Bob prepares phase-scrambled qubits, Alice encodes the same four-bit secret with fresh hidden checks, and Bob undoes his phases and decodes. The simulator adds link noise and sequential intercept–resend on both legs. It returns the check scores, optional Eve posteriors, and final key agreement for each trial. The study and sweep runners fit alarm rules and decide which outcomes count as recovery before alarm or exposure of a key Bob accepts. [Exchange protocol, §§4.1 and 6.1](https://arxiv.org/abs/2404.12507v2) · [Original proposal, §2](../report/QFT_QKD_With_Multiple_Eves.pdf) · [Outcome processing](qft_sweep_scoring.py#L312)
 
 ### Functions and outputs
 
 | Function | What it computes |
 | --- | --- |
-| [`_validate_recovery_confidence(...)`](qft_exchange.py#L33) | Converts a finite scalar strictly between zero and one to a confidence threshold. |
-| [`_bits(width)`](qft_exchange.py#L41) | Lists all words as rows of bits, most significant bit first. |
-| [`_rotations(qubits)`](qft_exchange.py#L46) | Lists Alice's unit-modulus phase factors by encoded word and signal. Width 16 reduces the word modulo each signal's period before exponentiation. |
-| [`_sample_paulis(...)`](qft_exchange.py#L57) | Mutates the signal states by drawing one of $X$, $Z$, or identity on a leg. |
-| [`_measure_resend(...)`](qft_exchange.py#L67) | Samples the Born outcome for each intercepted signal, replaces it with the measured eigenstate, and updates the selected record. |
-| [`_intercept_leg(...)`](qft_exchange.py#L80) | Runs Eves in order with independent basis draws on hits. Returns the first or last record per signal as requested. |
-| [`_init_basis_state(...)`](qft_exchange.py#L92) | Initializes one persistent measurement basis per trial and Eve from that Eve's configured basis distribution. |
-| [`_intercept_leg_sticky(...)`](qft_exchange.py#L98) | Processes signals in order and carries Eve's basis forward, with a chance to redraw after each signal including a miss. |
-| [`_null_decoding_probabilities_8(...)`](qft_exchange.py#L125) | Expands the periodic Fourier factors in bounded payload batches and returns the width-8 null outcome distribution. |
-| [`_null_coherence(...)`](qft_exchange.py#L155) | Propagates the off-diagonal element of each local density matrix through both Pauli channels, Alice's phase, and Bob's phase undo. Supports rate arrays for callers such as the channel-drift demo. |
-| [`_null_decoding_probabilities(...)`](qft_exchange.py#L175) | Returns the decoded word distribution under noise alone, averaging over payload values compatible with the disclosed checks. |
-| [`_readout_distribution(...)`](qft_exchange.py#L187) | Applies the independent assignment matrix to each bit axis of a decoded-word distribution. |
-| [`_decode_wide_block(...)`](qft_exchange.py#L200) | Samples the decoded integer one bit at a time, least significant first, without forming a dense word probability array for each trial. |
-| [`_fourier_pattern_probability(...)`](qft_exchange.py#L217) | Evaluates a noiseless-readout check pattern by summing over compatible decoded words and averaging over transmitted payload candidates. |
-| [`_half_frequency_transfer()`](qft_exchange.py#L231) | Caches a 14-node interpolation grid and transfer matrices for the width-16 scoring recurrences. |
-| [`_frequency_shifts(...)`](qft_exchange.py#L250) | Interpolates the centered suffix's characteristic function at the three frequencies needed for the next bit. |
-| [`_fourier_bit_one_probabilities(...)`](qft_exchange.py#L256) | Uses the interpolation recurrence to approximate width-16 decoded-bit marginals and returns them in most-significant-first word order. |
-| [`_fourier_readout_pattern_probability(...)`](qft_exchange.py#L285) | Uses the interpolation recurrence with assignment probabilities to approximate the likelihood of a reported width-16 check pattern. |
-| [`_prepared_state_increments(...)`](qft_exchange.py#L349) | Sums the null distribution over words that disagree with each disclosed check, then scores the observed mismatches using those marginal rates. |
-| [`_weighted_check_error_increments(...)`](qft_exchange.py#L355) | Applies Equation (23)'s weight per check, with a distinct outcome for an impossible mismatch or match. |
-| [`_joint_check_increments(...)`](qft_exchange.py#L369) | Differences consecutive null prefix surprisals to get the contribution of each check in a block. |
-| [`_payload_likelihoods(...)`](qft_exchange.py#L388) | Multiplies the informative last-forward and first-return record factors for each candidate encoding. |
-| [`_checks_per_attempt(qubits)`](qft_exchange.py#L402) | Returns four retained checks through width 8 and twelve for width 16. |
-| [`_validate_path_settings(...)`](qft_exchange.py#L406) | Checks the trial count, attempt cap, width, and interception probability. |
-| [`_eve_biases(...)`](qft_exchange.py#L418) | Materializes Eves' Z-basis probabilities as a tuple and validates each value. |
-| [`_simulate_paths(...)`](qft_exchange.py#L426) | Runs the physical trajectory and Eve updates once, then scores each named readout mode along that trajectory. |
-| [`simulate_paths(...)`](qft_exchange.py#L733) | Returns the result dictionary for one readout mode. If omitted, its endpoint generator is the physical RNG. |
-| [`simulate_paired_paths(...)`](qft_exchange.py#L764) | Returns a dictionary of named modes on shared physical paths. Requires a distinct bit generator for the exchange and each endpoint and optionally accepts different scoring rates for each mode. |
+| [`_validate_recovery_confidence(...)`](qft_exchange.py#L35) | Converts a finite scalar strictly between zero and one to a confidence threshold. |
+| [`_bits(width)`](qft_exchange.py#L43) | Lists all words as rows of bits, most significant bit first. |
+| [`_rotations(qubits)`](qft_exchange.py#L48) | Lists Alice's unit-modulus phase factors by encoded word and signal. Width 16 reduces the word modulo each signal's period before exponentiation. |
+| [`_sample_paulis(...)`](qft_exchange.py#L59) | Mutates the signal states by drawing one of $X$, $Z$, or identity on a leg. |
+| [`_measure_resend(...)`](qft_exchange.py#L69) | Samples the Born outcome for each intercepted signal, replaces it with the measured eigenstate, and updates the selected record. |
+| [`_intercept_leg(...)`](qft_exchange.py#L82) | Runs Eves in order with independent basis draws on hits. Returns the first or last record per signal as requested. |
+| [`_init_basis_state(...)`](qft_exchange.py#L94) | Initializes one persistent measurement basis per trial and Eve from that Eve's configured basis distribution. |
+| [`_intercept_leg_sticky(...)`](qft_exchange.py#L100) | Processes signals in order and carries Eve's basis forward, with a chance to redraw after each signal including a miss. |
+| [`_null_decoding_probabilities_8(...)`](qft_exchange.py#L127) | Expands the periodic Fourier factors in bounded payload batches and returns the width-8 null outcome distribution. |
+| [`_null_coherence(...)`](qft_exchange.py#L157) | Propagates the off-diagonal element of each local density matrix through both Pauli channels, Alice's phase, and Bob's phase undo. Supports rate arrays for callers such as the channel-drift demo. |
+| [`_null_decoding_probabilities(...)`](qft_exchange.py#L177) | Returns the decoded word distribution under noise alone, averaging over payload values compatible with the disclosed checks. |
+| [`_readout_distribution(...)`](qft_exchange.py#L189) | Applies the independent assignment matrix to each bit axis of a decoded-word distribution. |
+| [`_decode_wide_block(...)`](qft_exchange.py#L202) | Samples the decoded integer one bit at a time, least significant first, without forming a dense word probability array for each trial. |
+| [`_fourier_pattern_probability(...)`](qft_exchange.py#L219) | Evaluates a noiseless-readout check pattern by summing over compatible decoded words and averaging over transmitted payload candidates. |
+| [`_half_frequency_transfer()`](qft_exchange.py#L233) | Caches a 14-node interpolation grid and transfer matrices for the width-16 scoring recurrences. |
+| [`_frequency_shifts(...)`](qft_exchange.py#L252) | Interpolates the centered suffix's characteristic function at the three frequencies needed for the next bit. |
+| [`_fourier_bit_one_probabilities(...)`](qft_exchange.py#L258) | Uses the interpolation recurrence to approximate width-16 decoded-bit marginals and returns them in most-significant-first word order. |
+| [`_fourier_readout_pattern_probability(...)`](qft_exchange.py#L287) | Uses the interpolation recurrence with assignment probabilities to approximate the likelihood of a reported width-16 check pattern. |
+| [`_prepared_state_increments(...)`](qft_exchange.py#L351) | Sums the null distribution over words that disagree with each disclosed check, then scores the observed mismatches using those marginal rates. |
+| [`_weighted_check_error_increments(...)`](qft_exchange.py#L357) | Applies Equation (23)'s weight per check, with a distinct outcome for an impossible mismatch or match. |
+| [`_joint_check_increments(...)`](qft_exchange.py#L368) | Differences consecutive null prefix surprisals to get the contribution of each check in a block. |
+| [`_payload_likelihoods(...)`](qft_exchange.py#L387) | Multiplies the informative last-forward and first-return record factors for each candidate encoding. |
+| [`_checks_per_attempt(qubits)`](qft_exchange.py#L401) | Returns four retained checks through width 8 and twelve for width 16. |
+| [`_validate_path_settings(...)`](qft_exchange.py#L405) | Checks the trial count, attempt cap, width, and interception probability. |
+| [`_eve_biases(...)`](qft_exchange.py#L417) | Materializes Eves' Z-basis probabilities as a tuple and validates each value. |
+| [`_simulate_paths(...)`](qft_exchange.py#L425) | Runs the physical trajectory and Eve updates once, then scores each named readout mode along that trajectory. |
+| [`simulate_paths(...)`](qft_exchange.py#L732) | Returns the result dictionary for one readout mode. If omitted, its endpoint generator is the physical RNG. |
+| [`simulate_paired_paths(...)`](qft_exchange.py#L763) | Returns a dictionary of named modes on shared physical paths. Requires a distinct bit generator for the exchange and each endpoint and optionally accepts different scoring rates for each mode. |
 
-**Dependencies and callers.** NumPy handles random draws, word indexing, and probability arrays. SciPy's `logsumexp` normalizes Eve's posterior in log space. The standard library's `functools.cache` reuses the interpolation coefficients. The module has no sibling imports, command-line entry point, or file writer. The notebook's focused and alarm-response studies call the single-mode entry point. The paired sweep and finite-calibration analysis call the paired entry point. [Imports](qft_exchange.py#L14) · [Focused study](qft_study.py) · [Alarm response](qft_alarm.py#L49) · [Paired sweep](qft_sweep.py#L51) · [Finite calibration](qft_calibration.py#L92)
+**Dependencies and callers.** NumPy handles random draws, word indexing, and probability arrays. SciPy's `logsumexp` normalizes Eve's posterior in log space. The standard library's `functools.cache` reuses the interpolation coefficients. [`alarm_statistics.py`](alarm_statistics.py#L18) supplies the prepared-state weight calculation. The module has no command-line entry point or file writer. The notebook's focused and alarm-response studies call the single-mode entry point. The paired sweep and finite-calibration analysis call the paired entry point. [Imports](qft_exchange.py#L14) · [Focused study](qft_study.py) · [Alarm response](qft_alarm.py#L49) · [Paired sweep](qft_sweep.py#L71) · [Finite calibration](qft_calibration.py#L92)
 
 | Returned field in a mode | Shape and meaning |
 | --- | --- |
@@ -660,7 +667,7 @@ Qiskit's `Counts.int_outcomes()` converts a histogram's keys to integers. The su
 | Optional `check_error_increments`, `joint_score_increments`, `prepared_state_score_increments` | Trials × (attempts × retained checks per attempt). Available at widths 2 and 4. The prepared-state field also requires `include_prepared_state`. |
 | Optional `posterior`, `bit_posterior` | Trials × attempts × 16 key probabilities or × four bit-one probabilities, saved after each complete attempt. Paired modes share these arrays and the secret array. |
 
-[Output allocation](qft_exchange.py#L489) · [Output finalization](qft_exchange.py#L720)
+[Output allocation](qft_exchange.py#L488) · [Output finalization](qft_exchange.py#L719)
 
 ### Equations
 
@@ -673,7 +680,7 @@ $$
 \tag{29}
 $$
 
-The Pauli draw precedes interception on each leg, independently for every qubit at fixed rates. Each active Eve independently decides whether to intercept each passing qubit. Eves traverse both legs in the same configured order. For amplitudes $(a_0,a_1)$, their probabilities of Z outcome 0 and X outcome $+$ are $\lvert a_0\rvert^2$ and $\lvert a_0+a_1\rvert^2/2$. Every hit replaces the input with its measured eigenstate. The code keeps the last forward and first return records while applying every physical hit. With basis persistence, it completes a block's forward and return legs before processing the next block. [State and interception code](qft_exchange.py#L57) · [Exchange sequence](qft_exchange.py#L545)
+The Pauli draw precedes interception on each leg, independently for every qubit at fixed rates. Each active Eve independently decides whether to intercept each passing qubit. Eves traverse both legs in the same configured order. For amplitudes $(a_0,a_1)$, their probabilities of Z outcome 0 and X outcome $+$ are $\lvert a_0\rvert^2$ and $\lvert a_0+a_1\rvert^2/2$. Every hit replaces the input with its measured eigenstate. The code keeps the last forward and first return records while applying every physical hit. With basis persistence, it completes a block's forward and return legs before processing the next block. [State and interception code](qft_exchange.py#L59) · [Exchange sequence](qft_exchange.py#L544)
 
 **Decode the block.** For each local state $(a_{j0},a_{j1})$ after Bob undoes his phases, Equation (26)'s Fourier basis factors into individual signal states. The probability of word $y$ and the equivalent conditional probability of a zero next bit are
 
@@ -684,7 +691,7 @@ P(Y_j=0\mid S_j=s)=\frac12+\Re\!\left(a_{j1}\overline{a_{j0}}\,\overline{r_j(s)}
 \tag{30}
 $$
 
-Here $Y_j$ is bit $j$ of the integer counted from the least significant bit, and $S_j$ is the integer represented by its lower $j$ bits. The signal at position $j$ determines that conditional factor. Its phase depends only on the lower $j+1$ bits. Widths 1–8 sample from the enumerated word distribution. Width 16 samples the conditional factors successively, using their exact factorization up to floating-point arithmetic. [Enumerated and conditional sampling](qft_exchange.py#L579) · [Wide sampler](qft_exchange.py#L200)
+Here $Y_j$ is bit $j$ of the integer counted from the least significant bit, and $S_j$ is the integer represented by its lower $j$ bits. The signal at position $j$ determines that conditional factor. Its phase depends only on the lower $j+1$ bits. Widths 1–8 sample from the enumerated word distribution. Width 16 samples the conditional factors successively, using their exact factorization up to floating-point arithmetic. [Enumerated and conditional sampling](qft_exchange.py#L578) · [Wide sampler](qft_exchange.py#L202)
 
 **Compute Bob's expected outcomes under noise alone.** With no Eve, the local populations remain $1/2$. Let $z=\rho_{10}$ be the complex off-diagonal element, starting at $e^{i\phi_j}/2$. A Pauli channel at Bob's assumed rates $u=(u_z,u_x)$ updates $z$, and an independent readout error maps a decoded bit through the matrix $A$.
 
@@ -697,7 +704,7 @@ A=\begin{pmatrix}1-p_{01}&p_{01}\\p_{10}&1-p_{10}\end{pmatrix}.
 \tag{31}
 $$
 
-The density-matrix equivalent of Equation (30) uses local factors $1/2+\Re(z^{\rm out}_{j,m}\overline{r_j(y)})$. Bob's noise-only model averages their product uniformly over the payload candidates consistent with this attempt's disclosed checks. It then applies the assignment probabilities, with $p_{01}=P(\mathrm{read}\ 1\mid0)$ and $p_{10}=P(\mathrm{read}\ 0\mid1)$. The physical trajectory uses the generating rates $q$ on both legs. The paired API's `score_rates` changes $u$ for joint and prepared-state scoring. Pooled mismatches derive directly from the reported bits. [Coherence propagation](qft_exchange.py#L155) · [Assignment matrix](qft_exchange.py#L187) · [Readout modes](qft_exchange.py#L614)
+The density-matrix equivalent of Equation (30) uses local factors $1/2+\Re(z^{\rm out}_{j,m}\overline{r_j(y)})$. Bob's noise-only model averages their product uniformly over the payload candidates consistent with this attempt's disclosed checks. It then applies the assignment probabilities, with $p_{01}=P(\mathrm{read}\ 1\mid0)$ and $p_{10}=P(\mathrm{read}\ 0\mid1)$. The physical trajectory uses the generating rates $q$ on both legs. The paired API's `score_rates` changes $u$ for joint and prepared-state scoring. Pooled mismatches derive directly from the reported bits. [Coherence propagation](qft_exchange.py#L157) · [Assignment matrix](qft_exchange.py#L189) · [Readout modes](qft_exchange.py#L613)
 
 **Score the disclosed checks.** Let $J_b$ be the positions of the checks in block $b$, $v_{b,j}$ the announced values, and $\widehat Y_{b,j}$ the reported bits. With $P_0$ computed from Equation (31) under Bob's scoring model, the full-pattern likelihood and marginal mismatch rate are
 
@@ -707,7 +714,7 @@ $$
 \tag{32}
 $$
 
-The pooled score counts $\mathbf 1\{\widehat Y_{b,j}\ne v_{b,j}\}$. The joint score adds $-\log\ell_b$ across blocks, with the near-one rounding and lower probability floor in Equation (16). The prepared-state score adds Equation (23)'s weighted mismatch increments, including $+\infty$ for an outcome outside a near-deterministic check's support. At widths 2 and 4, the per-check joint scores use differences of prefix surprisals. [Check likelihood and scores](qft_exchange.py#L630) · [Prefix increments](qft_exchange.py#L369)
+The pooled score counts $\mathbf 1\{\widehat Y_{b,j}\ne v_{b,j}\}$. The joint score adds $-\log\ell_b$ across blocks, with the near-one rounding and lower probability floor in Equation (16). The prepared-state score adds Equation (23)'s weighted mismatch increments, including $+\infty$ for an outcome outside a near-deterministic check's support. At widths 2 and 4, the per-check joint scores use differences of prefix surprisals. [Check likelihood and scores](qft_exchange.py#L629) · [Prefix increments](qft_exchange.py#L368)
 
 **Evaluate wide-block checks efficiently.** Width 8 expands the periodic factors in batches. Width 16 sums over compatible outputs directly for the joint score with ideal readout. For the width-16 marginals and the joint score with assignment errors, write $X_j=(S_j+1/2)/2^j-1/2$ for the centered lower-bit integer. Let $g_j(d,x)$ be Equation (30)'s conditional bit probability expressed at $X_j=x$, using the coherence in Equation (31). If $m_d$ is the assignment likelihood for a reported check under decoded bit $d$, and $m_d=1$ for a bit with no reported check, the underlying update is
 
@@ -720,7 +727,7 @@ e^{-2\pi i f(X_j+d-1/2)/2}\right]}{Z_j}.
 \tag{33}
 $$
 
-$F_j(f)=\mathbb E[e^{-2\pi i fX_j}]$ is the characteristic function of the centered lower bits, conditional on the check reports already processed. The recurrence uses frequencies $f/2$ and $(f\pm1)/2$. The code interpolates the real part and the imaginary part divided by frequency as functions of $f^2$ on 14 nodes. It multiplies the successive normalizers $Z_j$ and averages over payload candidates for the reported-pattern likelihood. A zero normalizer gives zero likelihood for that candidate. The resulting marginals and readout-pattern likelihood are numerical approximations. [Width-8 recurrence](qft_exchange.py#L125) · [Interpolation and width-16 checks](qft_exchange.py#L231) · [Dense validation](../validation/test_qft_study.py#L438)
+$F_j(f)=\mathbb E[e^{-2\pi i fX_j}]$ is the characteristic function of the centered lower bits, conditional on the check reports already processed. The recurrence uses frequencies $f/2$ and $(f\pm1)/2$. The code interpolates the real part and the imaginary part divided by frequency as functions of $f^2$ on 14 nodes. It multiplies the successive normalizers $Z_j$ and averages over payload candidates for the reported-pattern likelihood. A zero normalizer gives zero likelihood for that candidate. The resulting marginals and readout-pattern likelihood are numerical approximations. [Width-8 recurrence](qft_exchange.py#L127) · [Interpolation and width-16 checks](qft_exchange.py#L233) · [Dense validation](../validation/test_qft_study.py#L438)
 
 **Update Eve's posterior.** For a candidate key $k$, fill in the candidate block word $m_b(k)$ using the announced check positions and values. The last-forward and first-return X outcomes contribute a relative sign $s_{b,j}=+1$ if they agree and $-1$ if they differ. After marginalizing Bob's private phases, other record types contribute a factor common to all keys. The likelihood factor retained by the code is
 
@@ -743,7 +750,7 @@ P_t(K_j=1)=\sum_{k=0}^{15}\pi_t(k)\,\mathbf 1\{k_j=1\}.
 \tag{35}
 $$
 
-$\eta$ is the machine's smallest positive normal floating-point value. The implementation normalizes in log space. After the maximum reaches the configured threshold, Eve stops intercepting and her posterior stays fixed, even if the caller suppresses the posterior output. Bob's simulated path still reaches the cap, where key agreement is $\mathbf 1\{\widehat K_{\mathrm{cap}}=K\}$ on the final reported payload. Rule replay uses that agreement and its alarm result to count accepted keys. The intercept–resend model uses classical measurement records and assumes known physical $q_x$ for Eve's likelihood. [Likelihood](qft_exchange.py#L388) · [Posterior and stopping](qft_exchange.py#L696) · [Bayes' rule citation](../report/Final_Report.tex#L425) · [Final agreement](qft_exchange.py#L624)
+$\eta$ is the machine's smallest positive normal floating-point value. The implementation normalizes in log space. After the maximum reaches the configured threshold, Eve stops intercepting and her posterior stays fixed, even if the caller suppresses the posterior output. Bob's simulated path still reaches the cap, where key agreement is $\mathbf 1\{\widehat K_{\mathrm{cap}}=K\}$ on the final reported payload. Rule replay uses that agreement and its alarm result to count accepted keys. The intercept–resend model uses classical measurement records and assumes known physical $q_x$ for Eve's likelihood. [Likelihood](qft_exchange.py#L387) · [Posterior and stopping](qft_exchange.py#L695) · [Bayes' rule citation](../report/Final_Report.tex#L425) · [Final agreement](qft_exchange.py#L623)
 
 ### Configuration in this project
 
@@ -758,7 +765,7 @@ $\eta$ is the machine's smallest positive normal floating-point value. The imple
 | Output flags | `include_posterior` defaults to true. `include_bit_posterior` defaults to true for the single-mode API and false for the paired API. Both `include_prepared_state` and `include_check_increments` default to false. |
 | RNGs | The caller supplies the generators. Use a separate endpoint RNG for single-mode comparisons when changing readout, to prevent those extra draws from shifting the next attempt's physical RNG. The paired API enforces separate bit generators. |
 
-[Defaults and validation](qft_exchange.py#L426) · [Public entry points](qft_exchange.py#L733) · [Notebook settings](../QFT_Repeated_Secret.ipynb) · [Source visibility, §4](https://arxiv.org/abs/0901.0960) · [Width comparison](../validation/MODEL_NOTES.md#qft-block-size-comparison)
+[Defaults and validation](qft_exchange.py#L425) · [Public entry points](qft_exchange.py#L732) · [Notebook settings](../QFT_Repeated_Secret.ipynb) · [Source visibility, §4](https://arxiv.org/abs/0901.0960) · [Width comparison](../validation/MODEL_NOTES.md#qft-block-size-comparison)
 
 ### Saved result example
 
@@ -768,7 +775,7 @@ In a second replay, 64 balanced trials shared a two-qubit exchange across ideal 
 
 ### Dependency overlap
 
-The same Fourier transform appears in the Qiskit decoder benchmark, which builds and compiles gate circuits. This module samples product-state outcomes and needs noise-only probabilities conditioned on the disclosed checks. Sharing the circuit builder would change how those probabilities are computed. NumPy handles array operations, and SciPy already supplies the stable posterior normalization. The width-16 interpolators preserve the conditional check and readout model without materializing all reported words, a calculation that a direct FFT of the output indices would not supply. The independent and persistent interception paths have different RNG and basis-update orderings, so consolidating them requires preserving their seeded behavior. [Benchmark circuit](qft_decoder.py#L16) · [Wide check calculation](qft_exchange.py#L285) · [Path order](qft_exchange.py#L549) · [Log normalization](qft_exchange.py#L711)
+The same Fourier transform appears in the Qiskit decoder benchmark, which builds and compiles gate circuits. This module samples product-state outcomes and needs noise-only probabilities conditioned on the disclosed checks. Sharing the circuit builder would change how those probabilities are computed. NumPy handles array operations, and SciPy already supplies the stable posterior normalization. The width-16 interpolators preserve the conditional check and readout model without materializing all reported words, a calculation that a direct FFT of the output indices would not supply. The independent and persistent interception paths have different RNG and basis-update orderings, so consolidating them requires preserving their seeded behavior. [Benchmark circuit](qft_decoder.py#L16) · [Wide check calculation](qft_exchange.py#L287) · [Path order](qft_exchange.py#L548) · [Log normalization](qft_exchange.py#L710)
 
 ## Focused QFT study
 
@@ -787,7 +794,7 @@ The same Fourier transform appears in the Qiskit decoder benchmark, which builds
 | [`_validate_study(...)`](qft_study.py#L162) | Reuses the physical path checks for width, trial count, cap, and interception probability, then requires at least four attempts. | Raises `ValueError` for invalid settings. |
 | [`run_qft_study(...)`](qft_study.py#L170) | Sets up the fixed schedule and the three independent samples, fits and replays each detector, and assembles the output. | Summary and curve `DataFrame` objects, each with the false-alarm target. The module itself writes no files. |
 
-**Dependencies.** The standard library's `json` and `pathlib.Path` load the assignment export. NumPy handles sampling, cumulative scores, and rates. pandas creates the result tables. [`qft_exchange.py`](qft_exchange.py) supplies paths, check counts, and input validation. [`qft_sweep_grid.py`](qft_sweep_grid.py#L37) supplies the percentage schedule. [`qft_sweep_scoring.py`](qft_sweep_scoring.py#L20) supplies detector labels, fitting, alarm replay, first-event rules, and costs. The sweep and two validation analyses also reuse the baseline loader. [Imports](qft_study.py#L3) · [Sweep caller](qft_sweep.py#L353) · [Confidence analysis](../validation/qft_confidence_sensitivity.py#L183) · [Information analysis](../validation/qft_conditional_information.py#L144)
+**Dependencies.** The standard library's `json` and `pathlib.Path` load the assignment export. NumPy handles sampling, cumulative scores, and rates. pandas creates the result tables. [`qft_exchange.py`](qft_exchange.py) supplies paths, check counts, and input validation. [`qft_sweep_grid.py`](qft_sweep_grid.py#L39) supplies the percentage schedule. [`qft_sweep_scoring.py`](qft_sweep_scoring.py#L20) supplies detector labels, fitting, alarm replay, first-event rules, and costs. The sweep and two validation analyses also reuse the baseline loader. [Imports](qft_study.py#L3) · [Sweep caller](qft_sweep.py#L390) · [Confidence analysis](../validation/qft_confidence_sensitivity.py#L167) · [Information analysis](../validation/qft_conditional_information.py#L128)
 
 The summary has 14 columns and one row per detector. Its attacked first-outcome rates divide by all attacked trials. The held-out false-alarm rate uses the noise-only sample. The accepted-key exposure rate uses accepted sessions. The curve table has 10 columns and one row per detector and attempt, starting at attempt 1. Its cumulative alarm line counts Bob-first outcomes, and its bit lines average over the entire attacked sample. The tables report point estimates. [Summary fields](qft_study.py#L95) · [Curve fields](qft_study.py#L136)
 
@@ -823,7 +830,7 @@ W_i=V_i-R_i,\qquad I_i=1-A_i-V_i.
 \tag{38}
 $$
 
-Here $A_i$ is a Bob-first alarm, $R_i$ a correct Eve-first declaration, $W_i$ an incorrect Eve-first declaration, and $I_i$ an inconclusive trial. Their four sample fractions sum to one. An alarm on the same attempt as a declaration counts for Bob. A later alarm following Eve's declaration can still reject the key and stop the session. [First-event helper](qft_sweep_scoring.py#L306) · [Study outcome masks](qft_study.py#L74)
+Here $A_i$ is a Bob-first alarm, $R_i$ a correct Eve-first declaration, $W_i$ an incorrect Eve-first declaration, and $I_i$ an inconclusive trial. Their four sample fractions sum to one. An alarm on the same attempt as a declaration counts for Bob. A later alarm following Eve's declaration can still reject the key and stop the session. [First-event helper](qft_sweep_scoring.py#L304) · [Study outcome masks](qft_study.py#L74)
 
 **Count noise alarms and session costs.** With $n_0$ noise-only and $n$ attacked trials, the false-alarm rate uses any noise-only alarm. Costs count complete attempts through Bob's alarm or the cap, even if Eve declared earlier.
 
@@ -835,7 +842,7 @@ $$
 \tag{39}
 $$
 
-The factor of two counts the forward and return legs. A width-16 attempt has twelve checks and 32 transmissions. The other widths use four checks and 16 transmissions. [Cost and rate fields](qft_study.py#L84) · [Shared cost helper](qft_sweep_scoring.py#L348)
+The factor of two counts the forward and return legs. A width-16 attempt has twelve checks and 32 transmissions. The other widths use four checks and 16 transmissions. [Cost and rate fields](qft_study.py#L84) · [Shared cost helper](qft_sweep_scoring.py#L346)
 
 **Count exposed accepted keys.** Let $J_i$ indicate that Bob's decoded key agrees with Alice's at the cap. The focused study uses rejection on any alarm.
 
@@ -897,32 +904,32 @@ A replay of the saved notebook settings reproduced all acceptance and exposure c
 
 ### Dependency overlap
 
-The module already reuses the shared alarm replay, first-event helper, and cost calculation. The sweep's higher-level summary also handles retained-check schedules and reset policies. The focused study adds detector-specific bit curves and uses only complete attempts, so a replacement would need to preserve those outputs. Standard-library JSON parsing supplies the baseline data, while the local loader enforces the expected source and count format. [Shared replay](qft_sweep_scoring.py#L234) · [Sweep summary](qft_sweep_scoring.py#L394) · [Baseline validation](qft_study.py#L34)
+The module already reuses the shared alarm replay, first-event helper, and cost calculation. The sweep's higher-level summary also handles retained-check schedules and reset policies. The focused study adds detector-specific bit curves and uses only complete attempts, so a replacement would need to preserve those outputs. Standard-library JSON parsing supplies the baseline data, while the local loader enforces the expected source and count format. [Shared replay](qft_sweep_scoring.py#L234) · [Sweep summary](qft_sweep_scoring.py#L392) · [Baseline validation](qft_study.py#L34)
 
 The pooled rate and count are related by a fixed positive factor at each decision, so they have the same standardized scores in exact arithmetic. Changing the calculation can affect floating-point cutoff comparisons. In a seeded fixture of 32 trials with decisions at attempts 4, 7, and 13, replacing the pooled rate with counts changed one trial's first alarm. Preserve the focused runner's rate calculation for exact replay. [Pooled statistics](qft_study.py#L55) · [Cutoff comparisons](qft_sweep_scoring.py#L260)
 
 ## QFT sweep grid
 
-[`qft_sweep_grid.py`](qft_sweep_grid.py) defines which settings the sweep runs, how settings share noise-only calibration, and how to select Bob's decision times. By default it reads the published setting order from the saved manifest. A named profile expands to a Cartesian product of editable physical settings. The runner uses those settings for both readout modes and handles simulation, fitting, checkpoints, and publication. [Published manifest](../results/qft_readout_sweep/manifest.json) · [Runner entry point](qft_sweep.py#L317)
+[`qft_sweep_grid.py`](qft_sweep_grid.py) defines which settings the sweep runs, how settings share noise-only calibration, and how to select Bob's decision times. By default it reads the published setting order from the saved manifest. A named profile expands to a Cartesian product of editable physical settings. The runner uses those settings for both readout modes and handles simulation, fitting, checkpoints, and publication. [Published manifest](../results/qft_readout_sweep/manifest.json) · [Runner entry point](qft_sweep.py#L354)
 
 ### Functions and outputs
 
 | Function or property | What it provides |
 | --- | --- |
-| [`percentage_looks(horizon, percentages)`](qft_sweep_grid.py#L37) | A sorted, unique integer array of rounded-up decision positions, clipped to the horizon. Positions can be attempts or retained checks. |
-| [`random_looks(rng, trials, attempts, look_range)`](qft_sweep_grid.py#L42) | One row of decision positions per trial. It draws a total decision count, samples distinct earlier attempts, and pads shorter rows with the cap. |
-| [`SweepSetting`](qft_sweep_grid.py#L54) | A frozen record for one physical setting and its confirmation flag, used for both readout modes. |
-| [`SweepSetting.__post_init__()`](qft_sweep_grid.py#L69) | Builds the stable setting ID when the record is created. |
-| [`SweepSetting.physical_parameters`](qft_sweep_grid.py#L75) | A tuple of normalized physical values, the schedule label, and the secret-model label. Custom-grid duplicate detection uses this tuple. |
-| [`SweepSetting.schedule`](qft_sweep_grid.py#L85) | The label `proposal_checks` for proposal settings or `attempts` for the other studies. The scorer builds the actual decision arrays. |
-| [`SweepSetting.eve_count`](qft_sweep_grid.py#L89) | The number of Eves, inferred from the length of their basis-probability tuple. |
-| [`SweepSetting.calibration_name`](qft_sweep_grid.py#L93) | The base name for shared noise-only fitting and evaluation, from the study family, width, cap, and channel rates. |
-| [`SweepSetting.fields(compact=...)`](qft_sweep_grid.py#L99) | Twelve columns in the order defined by `SETTING_FIELDS`. Eve's basis probabilities are serialized as a JSON array string. The runner uses compact strings in result rows and `compact=False` in manifests. |
-| [`_published_settings()`](qft_sweep_grid.py#L112) | Reconstructs settings from the saved manifest in its original order. It checks the recomputed IDs, Eve counts, allowed study names, total count, and ID uniqueness. |
-| [`group_settings(settings)`](qft_sweep_grid.py#L131) | Groups compatible settings by a final calibration name and puts wider or larger groups first for job scheduling. |
-| [`build_settings(profile_name)`](qft_sweep_grid.py#L150) | Loads the published design for `None`, or validates and expands a named profile. Rejects an empty expansion and duplicate physical tuples. |
+| [`percentage_looks(horizon, percentages)`](qft_sweep_grid.py#L39) | A sorted, unique integer array of rounded-up decision positions, clipped to the horizon. Positions can be attempts or retained checks. |
+| [`random_looks(rng, trials, attempts, look_range)`](qft_sweep_grid.py#L44) | One row of decision positions per trial. It draws a total decision count, samples distinct earlier attempts, and pads shorter rows with the cap. |
+| [`SweepSetting`](qft_sweep_grid.py#L56) | A frozen record for one physical setting and its confirmation flag, used for both readout modes. |
+| [`SweepSetting.__post_init__()`](qft_sweep_grid.py#L71) | Builds the stable setting ID when the record is created. |
+| [`SweepSetting.physical_parameters`](qft_sweep_grid.py#L77) | A tuple of normalized physical values, the schedule label, and the secret-model label. Custom-grid duplicate detection uses this tuple. |
+| [`SweepSetting.schedule`](qft_sweep_grid.py#L87) | The label `proposal_checks` for proposal settings or `attempts` for the other studies. The scorer builds the actual decision arrays. |
+| [`SweepSetting.eve_count`](qft_sweep_grid.py#L91) | The number of Eves, inferred from the length of their basis-probability tuple. |
+| [`SweepSetting.calibration_name`](qft_sweep_grid.py#L95) | The base name for shared noise-only fitting and evaluation, from the study family, width, cap, and channel rates. |
+| [`SweepSetting.fields(compact=...)`](qft_sweep_grid.py#L101) | Twelve columns in the order defined by `SETTING_FIELDS`. Eve's basis probabilities are serialized as a JSON array string. The runner uses compact strings in result rows and `compact=False` in manifests. |
+| [`_published_settings()`](qft_sweep_grid.py#L114) | Reconstructs settings from the saved manifest in its original order. It checks the recomputed IDs, Eve counts, allowed study names, total count, and ID uniqueness. |
+| [`group_settings(settings)`](qft_sweep_grid.py#L133) | Groups compatible settings by a final calibration name and puts wider or larger groups first for job scheduling. |
+| [`build_settings(profile_name)`](qft_sweep_grid.py#L152) | Loads the published design for `None`, or validates and expands a named profile. Rejects an empty expansion and duplicate physical tuples. |
 
-**Dependencies and callers.** NumPy handles schedule arithmetic and random draws. The standard library supplies the Cartesian product, frozen dataclass, JSON and path handling, SHA-256, and grouping counts. The module has no sibling imports, command-line entry point, or file writer. The sweep CLI imports the profile and grouping functions. The scorer and focused studies reuse the schedule helpers, and the finite-calibration script builds a `SweepSetting` directly. [Imports](qft_sweep_grid.py#L3) · [Scorer's schedule builder](qft_sweep_scoring.py#L109) · [Focused study](qft_study.py#L204) · [Alarm-response schedules](qft_alarm.py#L29) · [Finite-calibration setting](qft_calibration.py#L27)
+**Dependencies and callers.** NumPy handles schedule arithmetic and random draws. The standard library supplies the Cartesian product, frozen dataclass, JSON and path handling, SHA-256, and grouping counts. [`alarm_statistics.py`](alarm_statistics.py#L7) supplies percentage rounding. The module has no command-line entry point or file writer. The sweep CLI imports the profile and grouping functions. The scorer and focused studies reuse the schedule helpers, and the finite-calibration script builds a `SweepSetting` directly. [Imports](qft_sweep_grid.py#L3) · [Scorer's schedule builder](qft_sweep_scoring.py#L109) · [Focused study](qft_study.py#L204) · [Alarm-response schedules](qft_alarm.py#L29) · [Finite-calibration setting](qft_calibration.py#L27)
 
 ### Equations
 
@@ -935,7 +942,7 @@ $$
 \tag{42}
 $$
 
-The product size gives the output count for a valid profile. A change of only the display label for otherwise identical noise rates leaves the physical tuple unchanged, so the builder rejects that duplicate. The runner applies one false-alarm target and readout baseline per run, outside this product. [Editable profile](qft_sweep_grid.py#L12) · [Custom grid validation](qft_sweep_grid.py#L150) · [Runner options](qft_sweep.py#L342)
+The product size gives the output count for a valid profile. A change of only the display label for otherwise identical noise rates leaves the physical tuple unchanged, so the builder rejects that duplicate. The runner applies one false-alarm target and readout baseline per run, outside this product. [Editable profile](qft_sweep_grid.py#L14) · [Custom grid validation](qft_sweep_grid.py#L152) · [Runner options](qft_sweep.py#L379)
 
 **Identify settings and share calibration.** Write $s$ for the study tag and $n_{\mathrm{label}}$ for the noise label. With `uniform_repeated_4bit` as the secret-model label $M$, and $L$ the schedule label from the setting, the physical tuple and grouping key are
 
@@ -951,7 +958,7 @@ G&=\bigl(c,w,T,q_z,q_x,\mathbf1\{s\in\{\mathrm{stress},\mathrm{mixed}\}\}\bigr),
 \tag{43}
 $$
 
-The ID includes the display label for compatibility with the published grid. Confirmation adds trials to the same ID. Different Eve coalitions, hit probabilities, and redraw probabilities share calibration when their $G$ keys match, because the calibration paths use noise only. If the same base name appears with both schedule catalogs, the code appends `:fixed` and `:extended`. This preserves the original names when only one catalog is present. These names feed the stable fitting and holdout seeds. Groups sort descending by $(\mathbf1\{w\ge8\},\lvert G_{\rm members}\rvert\, w\,T)$, preserving input order when that priority ties. [Identity](qft_sweep_grid.py#L69) · [Grouping and order](qft_sweep_grid.py#L131) · [Seed derivation](qft_sweep.py#L46)
+The ID includes the display label for compatibility with the published grid. Confirmation adds trials to the same ID. Different Eve coalitions, hit probabilities, and redraw probabilities share calibration when their $G$ keys match, because the calibration paths use noise only. If the same base name appears with both schedule catalogs, the code appends `:fixed` and `:extended`. This preserves the original names when only one catalog is present. These names feed the stable fitting and holdout seeds. Groups sort descending by $(\mathbf1\{w\ge8\},\lvert G_{\rm members}\rvert\, w\,T)$, preserving input order when that priority ties. [Identity](qft_sweep_grid.py#L71) · [Grouping and order](qft_sweep_grid.py#L133) · [Seed derivation](qft_sweep.py#L46)
 
 **Schedule Bob's decisions.** For positive integer horizon $H$ and a set of fractions $\mathcal P$, the rounded positions are
 
@@ -961,7 +968,7 @@ $$
 \tag{44}
 $$
 
-The default $\mathcal P=\{0.25,0.5,1\}$ includes the cap. A fraction list supplied directly to this helper needs an entry reaching the cap to give a guaranteed final decision. For random schedules, Equation (15) applies with $K_i$ drawn uniformly from the inclusive range. The helper samples $\min(K_i,T)-1$ distinct earlier attempts without replacement from $1,\ldots,T-1$. It keeps the result in increasing order and uses $T$ for the final decision and every remaining pad position. The replay skips repeated pad positions. [Schedule generators](qft_sweep_grid.py#L37) · [Replay padding](qft_sweep_scoring.py#L250)
+The default $\mathcal P=\{0.25,0.5,1\}$ includes the cap. A fraction list supplied directly to this helper needs an entry reaching the cap to give a guaranteed final decision. For random schedules, Equation (15) applies with $K_i$ drawn uniformly from the inclusive range. The helper samples $\min(K_i,T)-1$ distinct earlier attempts without replacement from $1,\ldots,T-1$. It keeps the result in increasing order and uses $T$ for the final decision and every remaining pad position. The replay skips repeated pad positions. [Schedule generators](qft_sweep_grid.py#L39) · [Replay padding](qft_sweep_scoring.py#L250)
 
 | Study tag | Catalog the scorer builds |
 | --- | --- |
@@ -981,7 +988,7 @@ The default $\mathcal P=\{0.25,0.5,1\}$ includes the cap. A fraction list suppli
 | Run-wide calibration inputs | Both modes use the same physical settings. The current profile uses a 0.05 noise-only any-alarm fitting target and the saved Fez assignment export for informed readout. The runner accepts `--target-false-alarm` and `--gate-baseline` overrides. |
 | Random look defaults | Two to four total decisions including the cap. Each caller supplies the generator. The sweep derives the schedule seed from the relevant setting or calibration group name and the purpose of the draw. |
 
-[Profile defaults](qft_sweep_grid.py#L12) · [Custom limits](qft_sweep_grid.py#L155) · [CLI inputs](qft_sweep.py#L317) · [Schedule-seed allocation](qft_sweep.py#L133)
+[Profile defaults](qft_sweep_grid.py#L14) · [Custom limits](qft_sweep_grid.py#L157) · [CLI inputs](qft_sweep.py#L354) · [Schedule-seed allocation](qft_sweep.py#L170)
 
 ### Saved result example
 
@@ -994,15 +1001,15 @@ The loader rebuilt all 1,251 settings in saved order and reproduced every manife
 | Mixed basis | $2$ widths × $4$ caps at one two-Eve setting = 8 | Same 8 as stress |
 | Width extension | One setting each at widths 1, 8, and 16 = 3 | 3 |
 
-The manifest records two readout modes for these 1,251 settings. The runner's campaign counts $1{,}251\times1{,}024+4\times9{,}216=1{,}317{,}888$ paired attacked sessions. The four confirmation settings keep their screening paths and add an independent cohort. The grid replay checks design and ordering from the manifest. [Campaign counts](qft_sweep.py#L217) · [Published cohort notes](../README.md#paired-qft-readout-sweep)
+The manifest records two readout modes for these 1,251 settings. The runner's campaign counts $1{,}251\times1{,}024+4\times9{,}216=1{,}317{,}888$ paired attacked sessions. The four confirmation settings keep their screening paths and add an independent cohort. The grid replay checks design and ordering from the manifest. [Campaign counts](qft_sweep.py#L254) · [Published cohort notes](../README.md#paired-qft-readout-sweep)
 
 ### Dependency overlap
 
-The standard library already supplies the Cartesian product and stable hash. The project code adds normalized duplicate checks, serialization, and the calibration grouping rules. The QFT runners already share the schedule helpers. BB84 handles its own decision counts in retained-check units. Its current presets have distinct positions, while a general substitution would deduplicate positions that round to the same check in a custom schedule. Confirm that behavior before sharing the helper. The sweep records the source file hash in the run plan, so even an exact refactor gives a future run a different checkpoint fingerprint. [BB84 schedule calculation](bb84.py#L305) · [Source hashing](qft_sweep.py#L212) · [Plan fingerprint](qft_sweep.py#L261)
+The standard library supplies the Cartesian product and stable hash. The project code adds normalized duplicate checks, serialization, and the calibration grouping rules. BB84 and QFT share percentage rounding. QFT clips and deduplicates decision positions, while BB84 keeps duplicate positions in a custom schedule. The sweep records the source file hash in the run plan, so a refactor can change the checkpoint fingerprint even when the data reproduce. [BB84 schedule calculation](bb84.py#L300) · [Source hashing](qft_sweep.py#L249) · [Plan fingerprint](qft_sweep.py#L298)
 
 ## QFT sweep scoring
 
-[`qft_sweep_scoring.py`](qft_sweep_scoring.py) takes completed exchange paths and fits one alarm rule per detector and schedule on noise-only data. It replays those rules on held-out noise-only and attacked paths and produces counts for each readout mode, matched counts across modes, and counts by secret. The sweep supplies common decision schedules and tie draws so that the paired counts compare the same underlying trials. [Exchange paths](qft_exchange.py#L764) · [Sweep calls](qft_sweep.py#L133)
+[`qft_sweep_scoring.py`](qft_sweep_scoring.py) takes completed exchange paths and fits one alarm rule per detector and schedule on noise-only data. It replays those rules on held-out noise-only and attacked paths and produces counts for each readout mode, matched counts across modes, and counts by secret. The sweep supplies common decision schedules and tie draws so that the paired counts compare the same underlying trials. [Exchange paths](qft_exchange.py#L763) · [Sweep calls](qft_sweep.py#L170)
 
 ### Functions and outputs
 
@@ -1013,7 +1020,7 @@ The standard library already supplies the Cartesian product and stable hash. The
 | [`AlarmRule`](qft_sweep_scoring.py#L48) | Noise-only means and scales by evidence length, one schedule-wide cutoff, and its exact-tie probability. |
 | [`ReplayResult`](qft_sweep_scoring.py#L58) | Per-trial first alarm position, rejection flag, and whether any interim reset occurred. |
 | [`recovery_declarations(...)`](qft_sweep_scoring.py#L67) | Returns Eve's earliest confidence-threshold attempt and the most probable key there. Uses the attempt cap plus one and guess `-1` if she never declares. |
-| [`prepare_scoring_paths(...)`](qft_sweep_scoring.py#L78) | Converts the shared posterior to declaration fields for attacked paths and maps proposal check increments to the scorer's detector fields. The sweep and finite-calibration runners use the same adapter. |
+| [`prepare_scoring_paths(...)`](qft_sweep_scoring.py#L78) | Converts the shared posterior to declaration fields for attacked paths and maps proposal check increments to the scorer's detector fields. The sweep, finite-calibration, and conditional-information runners use the adapter. |
 | [`_field(...)`](qft_sweep_scoring.py#L98) | Reads a setting value from a dictionary or a setting object. |
 | [`_constant_schedule(...)`](qft_sweep_scoring.py#L104) | Repeats a fixed schedule for every trial and returns an independent array. |
 | [`make_schedule_catalog(...)`](qft_sweep_scoring.py#L109) | Builds the catalog for a study using the QFT grid's schedule helpers. Skips retained-check budgets beyond the physical horizon. |
@@ -1023,18 +1030,18 @@ The standard library already supplies the Cartesian product and stable hash. The
 | [`fit_alarm_rule(...)`](qft_sweep_scoring.py#L193) | Fits a single rule to the maximum standardized score over the scheduled decisions in each fit trial. |
 | [`fit_rules(...)`](qft_sweep_scoring.py#L218) | Fits an `AlarmRule` per detector and schedule, sharing each detector's noise-only moments across schedules. |
 | [`replay_alarm(...)`](qft_sweep_scoring.py#L234) | Applies one rule to every trial at its scheduled decisions, optionally discarding evidence after interim alarms. |
-| [`replay(...)`](qft_sweep_scoring.py#L286) | Prepares the prefixes once per detector and returns replay results keyed by detector, schedule, and policy. |
-| [`first_events(...)`](qft_sweep_scoring.py#L306) | Returns Bob-first and Eve-first masks, giving Bob same-position ties within the budget. |
-| [`_event_masks(...)`](qft_sweep_scoring.py#L314) | Converts declaration attempts into the schedule units and builds the first-event, any-alarm, and full-session acceptance masks. |
-| [`mean_attempt_costs(...)`](qft_sweep_scoring.py#L348) | Converts completed attempts into mean retained checks and qubit transmissions over both legs. |
-| [`_costs(...)`](qft_sweep_scoring.py#L355) | Applies the policy's stopping point and calculates costs in attempt or check-budget units. |
-| [`_row_prefix(...)`](qft_sweep_scoring.py#L372) | Supplies the setting, detector, schedule, policy, check budget if applicable, and fit-size columns. |
-| [`_event_counts(...)`](qft_sweep_scoring.py#L385) | Tallies each available event mask, optionally within a selected subset of trials. Preserves missing outcomes. |
-| [`summarize_mode(...)`](qft_sweep_scoring.py#L394) | Returns summary row dictionaries and the attacked-trial masks for one readout mode. |
-| [`summarize_paired(...)`](qft_sweep_scoring.py#L423) | Returns both, ideal-only, hardware-only, and neither counts for each of six outcomes on matched trials. |
-| [`summarize_by_secret(...)`](qft_sweep_scoring.py#L462) | Returns one attack-count row for each of the 16 secret values per supplied replay key and mode, including zero-trial strata. |
+| [`replay(...)`](qft_sweep_scoring.py#L284) | Prepares the prefixes once per detector and returns replay results keyed by detector, schedule, and policy. |
+| [`first_events(...)`](qft_sweep_scoring.py#L304) | Returns Bob-first and Eve-first masks, giving Bob same-position ties within the budget. |
+| [`_event_masks(...)`](qft_sweep_scoring.py#L312) | Converts declaration attempts into the schedule units and builds the first-event, any-alarm, and full-session acceptance masks. |
+| [`mean_attempt_costs(...)`](qft_sweep_scoring.py#L346) | Converts completed attempts into mean retained checks and qubit transmissions over both legs. |
+| [`_costs(...)`](qft_sweep_scoring.py#L353) | Applies the policy's stopping point and calculates costs in attempt or check-budget units. |
+| [`_row_prefix(...)`](qft_sweep_scoring.py#L370) | Supplies the setting, detector, schedule, policy, check budget if applicable, and fit-size columns. |
+| [`_event_counts(...)`](qft_sweep_scoring.py#L383) | Tallies each available event mask, optionally within a selected subset of trials. Preserves missing outcomes. |
+| [`summarize_mode(...)`](qft_sweep_scoring.py#L392) | Returns summary row dictionaries and the attacked-trial masks for one readout mode. |
+| [`summarize_paired(...)`](qft_sweep_scoring.py#L421) | Returns both, ideal-only, hardware-only, and neither counts for each of six outcomes on matched trials. |
+| [`summarize_by_secret(...)`](qft_sweep_scoring.py#L460) | Returns one attack-count row for each of the 16 secret values per supplied replay key and mode, including zero-trial strata. |
 
-**Dependencies and callers.** NumPy provides cumulative sums, per-trial indexing, random streams, and mask counts. The standard library's frozen dataclasses describe schedules and results. [`alarm_statistics.py`](alarm_statistics.py) supplies standardization and the randomized empirical cutoff. [`qft_exchange.py`](qft_exchange.py) supplies the declaration threshold, its validation, and the check counts. [`qft_sweep_grid.py`](qft_sweep_grid.py) supplies the schedule generators and study families. The focused QFT, alarm-response, and calibration runners also use the shared scorer. The module returns arrays and row dictionaries. The sweep runner adds the cohort labels and writes the result tables. [Imports](qft_sweep_scoring.py#L8) · [Focused runner](qft_study.py#L240) · [Alarm response](qft_alarm.py#L37) · [Calibration replay](qft_calibration.py#L171) · [Saving by cohort](qft_sweep.py#L252)
+**Dependencies and callers.** NumPy provides cumulative sums, per-trial indexing, random streams, and mask counts. The standard library's frozen dataclasses describe schedules and results. [`alarm_statistics.py`](alarm_statistics.py) supplies standardization, the randomized empirical cutoff, and the exact-tie alarm decision. [`qft_exchange.py`](qft_exchange.py) supplies the declaration threshold, its validation, and the check counts. [`qft_sweep_grid.py`](qft_sweep_grid.py) supplies the schedule generators and study families. The focused QFT, alarm-response, and calibration runners also use the shared scorer. The module returns arrays and row dictionaries. The sweep runner adds the cohort labels and writes the result tables. [Imports](qft_sweep_scoring.py#L8) · [Focused runner](qft_study.py#L240) · [Alarm response](qft_alarm.py#L37) · [Calibration replay](qft_calibration.py#L171) · [Saving by cohort](qft_sweep.py#L289)
 
 ### Equations
 
@@ -1075,7 +1082,7 @@ $$
 \tag{47}
 $$
 
-The any-alarm mask separately counts $B_i\le b$, including alarms after Eve declares. The first-outcome masks partition trials into Bob first, correct or incorrect Eve-first declaration, and neither event by the cap. The simulator checks key agreement at the full exchange cap, so earlier check-budget rows leave agreement, acceptance, and exposure missing. Reset can expose a key that Eve recovers after Bob's first alarm if the final check and agreement both pass. Noise-only rejection counts track the alarm policy. [Declaration extraction](qft_sweep_scoring.py#L67) · [Event masks](qft_sweep_scoring.py#L306) · [Noise counts](qft_sweep_scoring.py#L408)
+The any-alarm mask separately counts $B_i\le b$, including alarms after Eve declares. The first-outcome masks partition trials into Bob first, correct or incorrect Eve-first declaration, and neither event by the cap. The simulator checks key agreement at the full exchange cap, so earlier check-budget rows leave agreement, acceptance, and exposure missing. Reset can expose a key that Eve recovers after Bob's first alarm if the final check and agreement both pass. Noise-only rejection counts track the alarm policy. [Declaration extraction](qft_sweep_scoring.py#L67) · [Event masks](qft_sweep_scoring.py#L304) · [Noise counts](qft_sweep_scoring.py#L406)
 
 **Count transmissions.** Let $H_i=B_i$ for a trial rejected under the reject policy, and $H_i=b$ otherwise. For attempt units, use Equation (39). With a check-unit schedule and $w$ qubits per block, the proposal layout has $w/2$ checks per block. The scorer includes the entire last block even when Bob stops at a check within it.
 
@@ -1086,7 +1093,7 @@ $$
 \tag{48}
 $$
 
-Both costs average over the attacked sample. An interim reset keeps the exchange running to the cap. [Cost functions](qft_sweep_scoring.py#L348)
+Both costs average over the attacked sample. An interim reset keeps the exchange running to the cap. [Cost functions](qft_sweep_scoring.py#L346)
 
 **Reconcile the tables.** For one outcome and two aligned Boolean masks, let $I_i$ and $F_i$ indicate the event with ideal and Fez-informed readout. For $n$ matched trials, their four joint counts obey
 
@@ -1099,7 +1106,7 @@ n_{01}&=\sum_i F_i-n_{11},& n_{00}&=n-n_{11}-n_{10}-n_{01},\\
 \tag{49}
 $$
 
-The exported labels are `both`, `ideal_only`, `hardware_only`, and `neither`. Each comparison matches the same detector, schedule, policy, and fit size. Summing the appropriate two cells recovers each mode's marginal count in the summary table. The function checks matching replay keys and one Boolean value per shared trial. It relies on the caller to keep trials in the same order. The per-secret table counts the same attack masks within each key value $k$ by summing $\mathbf1\{K_i=k\}$ times the event indicator. Across all 16 key values, those counts add back to the matching summary row. The combined cohorts already include their screening paths. [Paired counts](qft_sweep_scoring.py#L423) · [Counts by secret](qft_sweep_scoring.py#L462) · [Cohort construction](qft_sweep.py#L74)
+The exported labels are `both`, `ideal_only`, `hardware_only`, and `neither`. Each comparison matches the same detector, schedule, policy, and fit size. Summing the appropriate two cells recovers each mode's marginal count in the summary table. The function checks matching replay keys and one Boolean value per shared trial. It relies on the caller to keep trials in the same order. The per-secret table counts the same attack masks within each key value $k$ by summing $\mathbf1\{K_i=k\}$ times the event indicator. Across all 16 key values, those counts add back to the matching summary row. The combined cohorts already include their screening paths. [Paired counts](qft_sweep_scoring.py#L421) · [Counts by secret](qft_sweep_scoring.py#L460) · [Cohort construction](qft_sweep.py#L119)
 
 ### Configuration in this project
 
@@ -1112,7 +1119,7 @@ The exported labels are `both`, `ideal_only`, `hardware_only`, and `neither`. Ea
 | Sample sizes | The runner supplies 1,000- and 10,000-trial fits for proposal settings and 4,096-trial fits for extensions. It supplies 4,096 noise-only holdout trials per calibration group and 1,024 screening attacks per setting, with 10,240 attacks in each of the four combined cohorts. |
 | Per-secret export | The sweep selects the largest fit size and the fixed 25/50/100% attempt schedule with rejection on alarm. The scorer tallies the replay keys it is given. |
 
-[Scoring defaults](qft_sweep_scoring.py#L20) · [Runner sizes](qft_sweep.py#L38) · [Policy selection and shared draws](qft_sweep.py#L141) · [By-secret selection](qft_sweep.py#L167)
+[Scoring defaults](qft_sweep_scoring.py#L20) · [Runner sizes](qft_sweep.py#L38) · [Policy selection and shared draws](qft_sweep.py#L178) · [By-secret selection](qft_sweep.py#L204)
 
 ### Saved result example
 
@@ -1120,7 +1127,7 @@ All 49,515 saved paired rows reconcile with the two corresponding mode rows acro
 
 ### Dependency overlap
 
-The QFT runners already share the prefix/replay and cutoff logic. NumPy supplies the reductions, while project code defines schedule maxima, resets, and exact ties. Replacing the finite-sum and impossibility-count prefixes with a single cumulative sum would make some reset windows subtract $+\infty$ from itself. Any future scorer edit changes the sweep plan fingerprint because the runner hashes its source. [Prefix handling](qft_sweep_scoring.py#L164) · [Source hashing](qft_sweep.py#L212)
+The QFT runners already share the prefix/replay and cutoff logic. NumPy supplies the reductions, while project code defines schedule maxima, resets, and exact ties. Replacing the finite-sum and impossibility-count prefixes with a single cumulative sum would make some reset windows subtract $+\infty$ from itself. Any future scorer edit changes the sweep plan fingerprint because the runner hashes its source. [Prefix handling](qft_sweep_scoring.py#L164) · [Source hashing](qft_sweep.py#L249)
 
 ## Resumable QFT sweep
 
@@ -1131,22 +1138,25 @@ The QFT runners already share the prefix/replay and cutoff logic. NumPy supplies
 | Function | What it does |
 | --- | --- |
 | [`_stable_seed(seed, name, purpose)`](qft_sweep.py#L46) | Derives a NumPy seed sequence from a base seed and the labels for the setting or group and the purpose of the draw. |
-| [`_paths(...)`](qft_sweep.py#L51) | Generates the shared physical paths and two readout modes. For attacks, extracts Eve's declaration and guess from the shared posterior. For proposal settings it exposes the per-check increments under the scorer's detector field names. |
-| [`_attack_paths(setting, readout)`](qft_sweep.py#L74) | Yields the screening cohort and, for a confirmation setting, a combined cohort containing screening and nine extra independently seeded batches. |
-| [`_final_write(path, content)`](qft_sweep.py#L91) | Writes plain or compressed JSON to a temporary sibling file and replaces the destination after writing completes. |
-| [`_run_jobs(...)`](qft_sweep.py#L101) | Submits one process-pool task per group and yields each group's result when it completes. |
-| [`_pilot_group(...)`](qft_sweep.py#L109) | Times 256 noise-only and 256 attacked paths for a representative group setting, verifies matching Eve outputs and balanced secrets, checks for NaN joint scores in fit paths, and estimates full-group time. |
-| [`_fit(...)`](qft_sweep.py#L133) | Builds the fitting schedules and fits a separate set of rules for each readout mode. |
-| [`_replay(...)`](qft_sweep.py#L141) | Builds evaluation schedules and tie draws, shares them across modes and fits, and applies the configured policies. |
-| [`_score_attack(...)`](qft_sweep.py#L167) | Produces one cohort's mode summaries and paired counts at each fit size. It also produces by-secret rows for the largest fit and the fixed attempt schedule with rejection on alarm. |
-| [`_manifest(...)`](qft_sweep.py#L190) | Records the exact settings, source and baseline hashes, software versions, seeds, sample counts, and readout provenance. |
-| [`_group_run(...)`](qft_sweep.py#L234) | Skips existing setting checkpoints, fits and evaluates the shared noise-only rules if needed, then checkpoints each newly completed setting. Returns completed and total counts for the group. |
-| [`_plan_fingerprint(manifest)`](qft_sweep.py#L261) | Hashes the sorted-key manifest JSON for run-directory and publication identity. |
-| [`_matching_publication(...)`](qft_sweep.py#L265) | Checks that an existing publication has the expected fingerprint, result table names, and matching compressed-file hashes. |
-| [`_compile_outputs(...)`](qft_sweep.py#L277) | Reads checkpoints in setting order, writes all three compressed CSVs and a result manifest to a staging directory, and publishes that directory with a rename. |
-| [`main()`](qft_sweep.py#L317) | Parses the CLI, resolves the run plan, starts the pilot or resumes the sweep, and publishes completed results. |
+| [`_raw_paths(...)`](qft_sweep.py#L51) | Generates both readout modes from shared physical paths. Attacked paths include Eve's posterior. The caller selects whether to request per-check increments. |
+| [`_paths(...)`](qft_sweep.py#L71) | Prepares paired paths for scoring. Extracts Eve's declaration and guess from the posterior and exposes the per-check increments for proposal settings. |
+| [`_attack_batch_seeds(trials)`](qft_sweep.py#L86) | Yields the purpose and seed for screening and each added confirmation batch in trial order. |
+| [`_attack_cohort(...)`](qft_sweep.py#L93) | Generates the requested screening or combined cohort at the supplied Eve declaration threshold. Can reuse an existing screening cohort when appending the additional batches. |
+| [`_attack_paths(setting, readout)`](qft_sweep.py#L119) | Yields the screening cohort and, for a confirmation setting, a combined cohort containing screening and nine extra independently seeded batches. |
+| [`_final_write(path, content)`](qft_sweep.py#L128) | Writes plain or compressed JSON to a temporary sibling file and replaces the destination after writing completes. |
+| [`_run_jobs(...)`](qft_sweep.py#L138) | Submits one process-pool task per group and yields each group's result when it completes. |
+| [`_pilot_group(...)`](qft_sweep.py#L146) | Times 256 noise-only and 256 attacked paths for a representative group setting, verifies matching Eve outputs and balanced secrets, checks for NaN joint scores in fit paths, and estimates full-group time. |
+| [`_fit(...)`](qft_sweep.py#L170) | Builds the fitting schedules and fits a separate set of rules for each readout mode. |
+| [`_replay(...)`](qft_sweep.py#L178) | Builds evaluation schedules and tie draws, shares them across modes and fits, and applies the configured policies. |
+| [`_score_attack(...)`](qft_sweep.py#L204) | Produces one cohort's mode summaries and paired counts at each fit size. It also produces by-secret rows for the largest fit and the fixed attempt schedule with rejection on alarm. |
+| [`_manifest(...)`](qft_sweep.py#L227) | Records the exact settings, source and baseline hashes, software versions, seeds, sample counts, and readout provenance. |
+| [`_group_run(...)`](qft_sweep.py#L271) | Skips existing setting checkpoints, fits and evaluates the shared noise-only rules if needed, then checkpoints each newly completed setting. Returns completed and total counts for the group. |
+| [`_plan_fingerprint(manifest)`](qft_sweep.py#L298) | Hashes the sorted-key manifest JSON for run-directory and publication identity. |
+| [`_matching_publication(...)`](qft_sweep.py#L302) | Checks that an existing publication has the expected fingerprint, result table names, and matching compressed-file hashes. |
+| [`_compile_outputs(...)`](qft_sweep.py#L314) | Reads checkpoints in setting order, writes all three compressed CSVs and a result manifest to a staging directory, and publishes that directory with a rename. |
+| [`main()`](qft_sweep.py#L354) | Parses the CLI, resolves the run plan, starts the pilot or resumes the sweep, and publishes completed results. |
 
-**Dependencies.** The standard library provides the CLI, process pool, timing, paths, staging, JSON/gzip, and SHA-256. NumPy supplies seed sequences and array operations. pandas serializes the result tables. The runner records Python, NumPy, pandas, and SciPy versions in the manifest. [`qft_sweep_grid.py`](qft_sweep_grid.py) supplies the grid and calibration groups, [`qft_exchange.py`](qft_exchange.py#L764) supplies the paired physical paths, [`qft_study.py`](qft_study.py#L34) loads the baseline, and [`qft_sweep_scoring.py`](qft_sweep_scoring.py) fits and replays the rules and tallies the outcomes. [Imports](qft_sweep.py#L7) · [Version and source provenance](qft_sweep.py#L212)
+**Dependencies.** The standard library provides the CLI, process pool, timing, paths, staging, JSON/gzip, and SHA-256. NumPy supplies seed sequences and array operations. pandas serializes the result tables. The runner records Python, NumPy, pandas, and SciPy versions in the manifest. [`qft_sweep_grid.py`](qft_sweep_grid.py) supplies the grid and calibration groups, [`qft_exchange.py`](qft_exchange.py#L763) supplies the paired physical paths, [`qft_study.py`](qft_study.py#L34) loads the baseline, and [`qft_sweep_scoring.py`](qft_sweep_scoring.py) fits and replays the rules and tallies the outcomes. [Imports](qft_sweep.py#L7) · [Version and source provenance](qft_sweep.py#L249)
 
 ### Equations
 
@@ -1157,7 +1167,7 @@ $$
 \tag{50}
 $$
 
-A path sequence spawns three children, for the physical exchange, ideal endpoint, and Fez-informed endpoint. Fit and holdout paths are keyed by calibration group. Attack paths are keyed by setting ID. The screening cohort uses the main seed and purpose `attack`. Extra confirmation batches use the confirmation seed and numbered purposes `confirm-0` through `confirm-8`. The attack schedule draw is keyed by batch offset, preserving the screening schedule when the extra batches are appended. Both readouts share the draw arrays for a given replay. [Seed derivation](qft_sweep.py#L46) · [Confirmation cohorts](qft_sweep.py#L74) · [Replay draws](qft_sweep.py#L141)
+A path sequence spawns three children, for the physical exchange, ideal endpoint, and Fez-informed endpoint. Fit and holdout paths are keyed by calibration group. Attack paths are keyed by setting ID. The screening cohort uses the main seed and purpose `attack`. Extra confirmation batches use the confirmation seed and numbered purposes `confirm-0` through `confirm-8`. The attack schedule draw is keyed by batch offset, preserving the screening schedule when the extra batches are appended. Both readouts share the draw arrays for a given replay. [Seed derivation](qft_sweep.py#L46) · [Confirmation cohorts](qft_sweep.py#L119) · [Replay draws](qft_sweep.py#L178)
 
 **Size the samples.** A setting uses $B=1{,}024$ screening paths. A confirmation setting reaches $C=10{,}240$ paths by appending $C-B$ new paths to its original screening cohort. With $N$ settings, $N_c$ confirmation settings, and a set of fit sizes $\mathcal F_g$ for group $g$, the unique paired attack count and the noise-only path count per group are
 
@@ -1167,7 +1177,7 @@ N_{{\rm noise},g}=\sum_{m\in\mathcal F_g}m+4{,}096 .
 \tag{51}
 $$
 
-The published design gives 1,317,888 paired attack paths. Adding the screen and combined export counts for confirmation settings would count the screening paths twice. Attacked batches balance the 16 keys. The holdout is reused across fitting sizes and attack settings in its group. [Campaign counts](qft_sweep.py#L217) · [Paths and per-group fitting](qft_sweep.py#L51) · [Group holdout](qft_sweep.py#L234)
+The published design gives 1,317,888 paired attack paths. Adding the screen and combined export counts for confirmation settings would count the screening paths twice. Attacked batches balance the 16 keys. The holdout is reused across fitting sizes and attack settings in its group. [Campaign counts](qft_sweep.py#L254) · [Paths and per-group fitting](qft_sweep.py#L71) · [Group holdout](qft_sweep.py#L271)
 
 **Estimate runtime and apply the deadline.** The pilot chooses the setting with the largest tuple of Eve count, whether bases persist, and interception probability in each group. Let $t_{g,f}$ and $t_{g,a}$ be its elapsed times for generating $m_p=256$ noise-only and attacked paths. Let $N_{g,a}$ be Equation (51)'s unique attack count within that group. The estimate is
 
@@ -1178,7 +1188,7 @@ $$
 \tag{52}
 $$
 
-In the second expression, $L_j$ are the estimated worker loads after assigning groups from largest to smallest estimate to the currently least-loaded worker. The timed samples cover path generation. Fitting, replay, and publication add work beyond those samples. The pilot estimates the full grid even when some settings already have checkpoints. During a production run the deadline is the start time plus the requested hours. Workers check it at group entry and before starting each pending setting. Work already started can finish and checkpoint after that time. [Pilot timing](qft_sweep.py#L109) · [Worker estimate](qft_sweep.py#L368) · [Deadline checks](qft_sweep.py#L234)
+In the second expression, $L_j$ are the estimated worker loads after assigning groups from largest to smallest estimate to the currently least-loaded worker. The timed samples cover path generation. Fitting, replay, and publication add work beyond those samples. The pilot estimates the full grid even when some settings already have checkpoints. During a production run the deadline is the start time plus the requested hours. Workers check it at group entry and before starting each pending setting. Work already started can finish and checkpoint after that time. [Pilot timing](qft_sweep.py#L146) · [Worker estimate](qft_sweep.py#L405) · [Deadline checks](qft_sweep.py#L271)
 
 **Identify a run and publish it.** Let $M$ be the run manifest before result metadata is added. The fingerprint and checkpoint directory are
 
@@ -1189,7 +1199,7 @@ P=\operatorname{SHA256}(\operatorname{JSON}_{\rm sorted\ keys}(M)),
 \tag{53}
 $$
 
-A new source, baseline, profile, or fitting target can produce a new plan. The pilot filename also includes the worker count, and its contents verify that count and the full fingerprint. Changing the time budget or destination leaves the simulation fingerprint intact. Each setting checkpoint uses its setting ID as the filename inside the plan directory. A worker treats that checkpoint's presence as completion. At publication the runner checks that each expected table in the checkpoint is nonempty and that its rows carry that setting's ID. Schema and cross-table reconciliation are separate checks. New publications include compressed-file hashes and row totals. A matching publication can be reused. [Manifest construction](qft_sweep.py#L190) · [Fingerprint and pilot](qft_sweep.py#L358) · [Checkpoint ingestion and publication](qft_sweep.py#L277)
+A new source, baseline, profile, or fitting target can produce a new plan. The pilot filename also includes the worker count, and its contents verify that count and the full fingerprint. Changing the time budget or destination leaves the simulation fingerprint intact. Each setting checkpoint uses its setting ID as the filename inside the plan directory. A worker treats that checkpoint's presence as completion. At publication the runner checks that each expected table in the checkpoint is nonempty and that its rows carry that setting's ID. Schema and cross-table reconciliation are separate checks. New publications include compressed-file hashes and row totals. A matching publication can be reused. [Manifest construction](qft_sweep.py#L227) · [Fingerprint and pilot](qft_sweep.py#L395) · [Checkpoint ingestion and publication](qft_sweep.py#L314)
 
 ### Configuration in this project
 
@@ -1203,14 +1213,14 @@ A new source, baseline, profile, or fitting target can produce a new plan. The p
 | Seeds, fit sizes, and cohorts | Main seed 20261122, confirmation seed 20261123. The proposal uses fits of 1,000 and 10,000 paths. Extensions and custom settings use 4,096. Each group uses 4,096 holdout paths. Screening uses 1,024 paths and each combined confirmation cohort uses 10,240. |
 | Policy and by-secret settings | Reset replay is enabled for the stress and mixed studies. The by-secret result uses the largest available fit, fixed 25/50/100% attempt schedule, and rejection on alarm. |
 
-[Runner constants](qft_sweep.py#L33) · [CLI and pilot requirements](qft_sweep.py#L317) · [Policy and export selection](qft_sweep.py#L141)
+[Runner constants](qft_sweep.py#L33) · [CLI and pilot requirements](qft_sweep.py#L354) · [Policy and export selection](qft_sweep.py#L178)
 
 ### Saved result example
 
-The checked-in full-sweep manifest records 1,251 settings and 99,030 summary rows, 49,515 paired rows, and 120,480 by-secret rows. That historical manifest supplies the default grid. The current runner adds the plan fingerprint and result-file hashes when publishing a new run. [Published manifest](../results/qft_readout_sweep/manifest.json) · [Current publication fields](qft_sweep.py#L304)
+The checked-in full-sweep manifest records 1,251 settings and 99,030 summary rows, 49,515 paired rows, and 120,480 by-secret rows. That historical manifest supplies the default grid. The current runner adds the plan fingerprint and result-file hashes when publishing a new run. [Published manifest](../results/qft_readout_sweep/manifest.json) · [Current publication fields](qft_sweep.py#L341)
 
-A temporary run of the six-setting `comparison` profile used two workers and the saved Fez export. The pilot and full run produced six checkpoints and 36 summary, 18 paired, and 576 by-secret rows. Running again against the same publication reported that the results were already saved. Removing one temporary checkpoint and resuming to a second destination restored its JSON content exactly and reproduced the three compressed CSVs and manifest byte for byte. The recorded file hashes verified. [Comparison profile](qft_sweep_grid.py#L12) · [Checkpoint loop](qft_sweep.py#L234) · [Publication regression test](../validation/test_qft_sweep_exchange.py#L298)
+A temporary run of the six-setting `comparison` profile used two workers and the saved Fez export. The pilot and full run produced six checkpoints and 36 summary, 18 paired, and 576 by-secret rows. Running again against the same publication reported that the results were already saved. Removing one temporary checkpoint and resuming to a second destination restored its JSON content exactly and reproduced the three compressed CSVs and manifest byte for byte. The recorded file hashes verified. [Comparison profile](qft_sweep_grid.py#L14) · [Checkpoint loop](qft_sweep.py#L271) · [Publication regression test](../validation/test_qft_sweep_exchange.py#L298)
 
 ### Dependency overlap
 
-The early publication check in the CLI avoids starting a sweep when results already exist. The publication-time check also protects direct calls and handles a destination created after the run begins. The separate checks serve those different points in the run. [CLI publication check](qft_sweep.py#L391) · [Publication-time check](qft_sweep.py#L277)
+The early publication check in the CLI avoids starting a sweep when results already exist. The publication-time check also protects direct calls and handles a destination created after the run begins. The separate checks serve those different points in the run. [CLI publication check](qft_sweep.py#L428) · [Publication-time check](qft_sweep.py#L314)

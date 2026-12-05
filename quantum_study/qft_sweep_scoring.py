@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .alarm_statistics import randomized_cutoff, standardize as _standardize
+from .alarm_statistics import exceeds_cutoff, randomized_cutoff, standardize as _standardize
 from .qft_exchange import (
     CHECKS_PER_ATTEMPT, RECOVERY_CONFIDENCE, _checks_per_attempt,
     _validate_recovery_confidence,
@@ -259,9 +259,7 @@ def replay_alarm(
             values[counts > discarded_impossible] = np.inf
         scores = _standardize(values, rule.centers[window], rule.scales[window])
         tie = ties[rows, np.minimum(tie_index, ties.shape[1] - 1)]
-        crossing = active & (
-            (scores > rule.cutoff) | ((scores == rule.cutoff) & (tie < rule.tie_probability))
-        )
+        crossing = active & exceeds_cutoff(scores, rule.cutoff, tie, rule.tie_probability)
         first[crossing] = np.minimum(first[crossing], look[crossing])
         if reset:
             final = look == budget

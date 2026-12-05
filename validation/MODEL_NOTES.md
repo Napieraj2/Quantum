@@ -92,6 +92,7 @@ For example, 8 exposed keys among 8 acceptances out of 1,024 attacked trials giv
 ## Reading the results
 
 - **Report.** Tables 1–3 use the paired sweep for QFT recovery, timing, reset outcomes, and transmission costs. [Report](../report/Final_Report.pdf) · [Paired results](../README.md#paired-qft-readout-sweep)
+- **Noise-only availability in Table 3.** Replay the original 4,096-session holdout for `setting-8f214d10509822a5ad94` under pooled scoring at attempts 50, 100, and 200. Use seed `20261122` and the saved Fez rates. Count failure if the alarm policy rejects the session or if the final decoded key disagrees. The replay gives 1,429 and 1,307 failed sessions under ideal readout, and 1,575 and 1,483 under Fez-based readout, for rejection and reset respectively. [Sweep manifest](../results/qft_readout_sweep/manifest.json) · [Outcome counting](../quantum_study/qft_sweep_scoring.py)
 - **Earlier timing diagnostic.** Use the defaults in `run_qft_alarm_comparison()` with seed `20261122`, 100 attempts, 1,024 sessions, two-qubit blocks, ideal readout, and link rates `(0.002, 0.038)`. Keep the tested coalition sizes in order `(1, 2, 4, 8, 16)` to reproduce the paths. Each Eve uses X only and intercepts 2.5% per qubit per leg. Select the 16-Eve, pooled-error row with decisions at 25, 50, and 100 attempts and rejection on alarm. Of 182 recoveries before alarm, 159 occurred before attempt 25. [Alarm-policy runner](../quantum_study/qft_alarm.py) · [Timing diagnostic](../results/qft_alarm_recovery_timing.png)
 - **BB84.** With uniform Eve bases, sifted attack-only QBER is `f/4`. The project combines background bit flips and attack errors as `q + (1 - 2q) × attack_error`. Equal true rates within each basis make true-rate U2 and U4 coincide. The curves show realized false alarms at zero interception. Wilson intervals describe Monte Carlo uncertainty. The separate calibration analysis applies Bernoulli bounds to the estimated noise rates. [Calibration method](#finite-calibration-and-bb84-stopping-costs)
 - **QFT.** The focused notebook sections use one noise and attack setting with a fixed schedule to show who acts first, accepted-key exposure, and Eve's growing confidence. The false-alarm panel uses separate noise-only trials. The joint detector scores the disclosed check pattern within each block. Eve's probabilities account for Bob's unknown phases and use measurement records from both legs.
@@ -135,6 +136,24 @@ With the 10,000-session fit, aggregate false-alarm intervals include 5% in all 4
 python -m validation.qft_sweep_uncertainty --headline-calibration-csv validation/results/qft_headline_false_alarms.csv
 python -m validation.qft_sweep_uncertainty --fit-trials 1000
 ```
+
+- [x] Explain the pooled versus prepared-state recovery gap in the four ideal-readout settings that account for 64 of the 76 net extra recoveries under prepared-state scoring.
+
+#### Focused score replay
+
+The replay matched the archived outcomes on the first 1,024 paths per setting. All four settings use two-qubit blocks, four Eves with 2.5% interception per qubit per leg, and a 10% chance of drawing Z. Each score uses the same 10,000 noise-only fit paths per noise profile and gets its own cutoff targeting a 5% chance of any noise-only alarm across attempts 25, 50, and 100. For mismatch indicator $e_i$, noise-only mismatch probability $q_i$, and weight $w_i=(1-2q_i)/[q_i(1-q_i)]$, the four scores sum $e_i$, $e_i-q_i$, $e_iw_i$, and $(e_i-q_i)w_i$, respectively. For these nondeterministic checks, the replay recovered $q_i$ from each original prepared-state increment $s_i$ as $[1+(1-e_i)s_i]/(2+s_i)$.
+
+| Z / X error rates | Basis redraw | Pooled | Centered count | Weighted errors | Prepared-state |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1.9% / 0.1% | 10% | 4 | 4 | 20 | 20 |
+| 1.9% / 0.1% | 100% | 5 | 4 | 13 | 13 |
+| 3.8% / 0.2% | 10% | 17 | 15 | 40 | 40 |
+| 3.8% / 0.2% | 100% | 10 | 6 | 27 | 27 |
+| Total correct recoveries before alarm | | 36 | 29 | 100 | 100 |
+
+The two weighted scores counted exactly the same 100 recoveries. On each 4,096-session holdout, they also produced the same number of false alarms (192 and 195 for the two noise profiles). Pooled produced 185 and 189, and the centered count produced 176 and 208. Pooled alarmed on or before the declaration in 68 sessions that counted as prepared-state recoveries. The reverse occurred in four sessions. At the decisive look in the 68 sessions, the medians were 12 mismatches and 5.13 expected from noise. Pooled was 0.94 noise-only standard deviations above its fitted cutoff, and prepared-state was 0.88 below its own.
+
+Across all attacked paths at attempt 25, the quarter of checks with the lowest modeled mismatch probabilities contributed about 10% of the excess mismatches relative to the noise-only model. In the noise-only holdouts that quarter contributed 68–69% of the prepared-state score variance, measured by its covariance with the total score divided by the total variance. The quarter with the highest probabilities contributed 37% of the excess mismatches. The replay supports pooling as a better fit for the distributed rise in mismatches in these four settings. [Archived counts](../results/qft_readout_sweep/summary.csv.gz) · [Score implementation](../quantum_study/qft_exchange.py)
 
 ### Eve declaration sensitivity
 

@@ -70,7 +70,7 @@ Bob applies the inverse QFT and measures in the computational basis. Alice then 
     $\xrightarrow{\text{return}}$ &
     \shortstack{\textbf{Bob decodes}\\Undo phases, inverse QFT}
   \end{tabular}
-  \caption{One QFT attempt \cite{papadopoulos}. Eve can intercept on both quantum legs. Alice discloses the checks after Bob decodes. Each retry redraws the phases and checks.}
+  \caption{The diagram shows one QFT attempt \cite{papadopoulos}. Eve can intercept on both quantum legs. Alice discloses the checks after Bob decodes. Each retry redraws the phases and checks.}
   \label{fig:exchange}
 \end{figure}
 
@@ -102,7 +102,7 @@ Deterministic checks contribute zero or \(+\infty\) for expected or impossible o
 \subsection*{QFT decision schedules}
 \begin{table}[!htbp]
   \centering\small
-  \caption{QFT decision budgets. One attempt supplies four retained checks in these comparisons.}
+  \caption{Each attempt supplies four retained checks in the QFT schedules shown.}
   \label{tab:design}
   \begin{tabular}{@{}l>{\raggedright\arraybackslash}p{.24\linewidth}>{\raggedright\arraybackslash}p{.48\linewidth}@{}}
     \toprule
@@ -321,7 +321,7 @@ The interval-aware rule in Table~\ref{tab:calibration} fits cutoffs at upper Ber
       \bottomrule
     \end{tabular}
     \par\smallskip\raggedright\footnotesize
-    10,000 observations per state, \(r=0.5\), and 100 retained checks. Mean checks use attacked trials. Both panels use \(f=0.025\).
+    The test uses 10,000 observations per state and 100 retained checks at \(r=0.5\). Mean checks use attacked trials. Both panels use \(f=0.025\).
   \end{minipage}
 \end{table}
 
@@ -354,7 +354,7 @@ Reference \cite{papadopoulos} analyzes check-based detection without transmissio
 
 \begin{table}[!htbp]
   \centering\small
-  \caption{Recoveries before alarm on 1,024 shared ideal-readout paths per setting. All cases use two-qubit blocks, four Eves, 2.5\% interception per signal and leg, and a 10\% chance of drawing \(Z\). Centering subtracts expected errors. Weighting mismatches alone reproduces prepared-state recoveries. Scores use separate cutoffs on shared noise-only paths.}
+  \caption{Each setting uses 1,024 shared ideal-readout paths to count recoveries before alarm. All cases use two-qubit blocks, four Eves, 2.5\% interception per signal and leg, and a 10\% chance of drawing \(Z\). Centering subtracts expected errors. Weighting mismatches alone reproduces prepared-state recoveries. Scores use separate cutoffs on shared noise-only paths.}
   \label{tab:weight-replay}
   \begin{tabular}{lrrrrr}
     \toprule

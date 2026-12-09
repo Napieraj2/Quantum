@@ -414,13 +414,13 @@ Averaging~\eqref{eq:binary-capacity} over positions, layouts, and disclosures gi
   \end{tabular}
 \end{table}
 
-The 0.168-bit upper bound in Table~\ref{tab:information} concerns the full-cap transcript. Its 0.002-bit gap from the estimate is below one Monte Carlo standard error. The conditional replay reveals Bob's first alarm time or final key agreement. Within each outcome, conditional key entropy minus Eve's mean true-key log loss lower-bounds information because the outcome-conditioned posterior minimizes that loss. Each readout yields a different accepted population.
+Table~\ref{tab:information}'s 0.168-bit full-cap upper bound is within one Monte Carlo standard error of the estimate. The conditional replay reveals the first alarm time or final key agreement. For each outcome, subtracting Eve's mean true-key log loss from conditional key entropy lower-bounds information, since the outcome-conditioned posterior minimizes that loss. The accepted population differs by readout.
 
-\subsection*{Model limitations}
-The simulation fixes Pauli noise rates. A hardware exchange would need to test both links and measure correlated errors and job variation. A fresh-secret control at the same budget would isolate reuse.
+\paragraph{Model limitations.}
+The simulation fixes Pauli noise rates. Hardware tests would need to measure both links, error correlations, and variation across jobs. A fresh-secret control at the same transmission budget would isolate reuse.
 
 \section{Conclusion}
-Alarm rejection can prevent key use after Eve recovers the secret. Resetting with the same key exposed accepted keys in roughly two-thirds of attacked sessions in the 16-Eve test. Prepared-state scoring yielded more ideal-readout recoveries. The headline Fez-based detector contrasts include zero. Unconditional QKD security requires analysis against a general adversary.
+Rejecting on alarm can keep Bob from using a recovered key. With same-key resets, about two-thirds of attacked sessions in the 16-Eve test ended with exposed accepted keys. Four settings drove 64 of the 76 extra ideal-readout recoveries with weighting over pooling. The Fez-based ranking was uncertain. In BB84, the more cautious cutoff lowered false alarms from 3.76\% to 1.43\%, but caught fewer attacks. These tests do not establish general QKD security.
 
 \paragraph{Contributions.}
 Andrew Napieraj led the circuit, calibration, simulation, and hardware work. Ian Chuang led the interval-aware BB84 study, independent checks of power and recovery, and literature review. Both contributed to the proposal and interpretation.

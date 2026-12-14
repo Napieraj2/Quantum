@@ -20,6 +20,7 @@ import pandas as pd
 from scipy.stats import beta, binomtest, chi2_contingency
 
 from quantum_study.alarm_statistics import bernoulli_interval
+from quantum_study.qft_sweep_grid import build_settings
 from quantum_study.qft_sweep_scoring import (
     DETECTOR_FIELDS, PROPOSAL_CHECK_BUDGETS, TARGET_FALSE_ALARM,
 )
@@ -39,6 +40,29 @@ PRACTICAL_BAND = (0.045, 0.055)
 
 
 def _check_design(rows):
+    # An entire missing setting leaves a perfectly rectangular but smaller grid.
+    # Check its identity and holdout group against the published design.
+    planned = {
+        (s.setting_id, s.block_qubits, s.q_z, s.q_x)
+        for s in build_settings()
+        if s.study == "proposal" and s.attempts == TABLE_ONE_FILTER["attempts"]
+    }
+    observed = rows[["setting_id", *CALIBRATION_GROUP]].drop_duplicates()
+    if set(observed.itertuples(index=False, name=None)) != planned:
+        raise ValueError("settings and calibration groups must match the published proposal grid")
+
+    # pandas reductions skip missing values. Validate each count before summing.
+    for events, total in (("correct_recovery", "trials"), ("noise_alarm_count", "noise_trials")):
+        for column in (total, events):
+            values = rows[column].to_numpy()
+            if (values.dtype.kind not in "iuf" or not np.isfinite(values).all()
+                    or (values != np.floor(values)).any()):
+                raise ValueError(f"{column} must contain finite whole counts")
+        if rows[total].le(0).any():
+            raise ValueError(f"{total} must be positive")
+        if not rows[events].between(0, rows[total]).all():
+            raise ValueError(f"{events} must be between zero and {total}")
+
     schedules = {(ATTEMPT_SCHEDULE, 400)} | {
         (schedule, budget)
         for schedule in ("checks_final", "checks_scheduled")
@@ -283,7 +307,8 @@ def _headline_calibration(calibration, fit_trials):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--summary", type=Path, default=SUMMARY)
+    parser.add_argument("--summary", type=Path, default=SUMMARY,
+                        help="Summary CSV covering the complete published proposal grid")
     parser.add_argument("--fit-trials", type=int, choices=[1_000, 10_000], default=10_000)
     parser.add_argument("--headline-calibration-csv", type=Path,
                         help="write the headline per-group rates and intervals to this file")

@@ -2,7 +2,7 @@
 
 ECSE 6969 final project · Andrew Napieraj and Ian Chuang
 
-The report has eight pages of content, followed by references. Rebuild the PDF from the repository root with `latexmk -cd -pdf report/Final_Report.tex`. [Final report (PDF)](report/Final_Report.pdf) · [LaTeX source](report/Final_Report.tex) · [Presentation (PPTX)](report/final_ppt.pptx)
+[Final report (PDF)](report/Final_Report.pdf) · [LaTeX source](report/Final_Report.tex) · [Presentation (PPTX)](report/final_ppt.pptx)
 
 [Run the notebooks](#run-all) · [Paired QFT results](#paired-qft-readout-sweep) · [BB84 results](#bb84-detector-comparison) · [Hardware](#hardware-benchmark) · [Validation](#validation) · [Script analysis](quantum_study/Script_Analysis.md#index) · [Future work](#future-work)
 
@@ -160,8 +160,11 @@ The supplemental width comparison varies layout and the number of checks. The sm
 
 ## Validation
 
+From the repository root, run the study tests and optional channel-drift tests separately.
+
 ```sh
 python -m unittest discover -s validation -p "test_*.py" -v
+python -m unittest discover -s future_work -p "test_*.py" -v
 ```
 
 - **BB84** tests the four prepared states, sifting, ideal intercept-resend QBER
@@ -169,11 +172,22 @@ python -m unittest discover -s validation -p "test_*.py" -v
 - **QFT** tests the exact Eve likelihood, circuit and decoder behavior, paired
   readout paths, and detector outcomes.
 
+To check the published QFT comparison without rerunning the simulations, run
+`python -m validation.qft_sweep_uncertainty`. The [audit](validation/qft_sweep_uncertainty.py)
+checks the 1,080 proposal settings, calibration groups, and counts before computing intervals.
+
+<details>
+<summary>Regenerate the BB84 controls and build the report</summary>
+
 Run `python validation/independent_bb84_validation.py` to regenerate the
 reference controls. The transmit-and-sift control used **400,000 rounds per
 interception fraction** and agreed with `f/4` within 2.13 binomial standard
 errors. Ian Chuang's exact power check uses fixed state counts and known error
 rates. [Transmit-and-sift counts](validation/results/intercept_resend_ideal.csv) · [Exact power check](validation/MODEL_NOTES.md#exact-bb84-power-check) · [Artifact inventory](validation/SCRIPT_REVIEW.md)
+
+Rebuild the PDF with `latexmk -cd -pdf report/Final_Report.tex`.
+
+</details>
 
 ## Future work
 

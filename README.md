@@ -146,7 +146,7 @@ The saved `ibm_fez` run measured effective preparation and Z-basis readout error
 <details>
 <summary>Reproduce the hardware benchmark or use the saved assignment rates</summary>
 
-For a hardware run, run `python qkd_connect.py` with your local `apikey.json` beside it. It verifies and replaces the default saved IBM Quantum Platform account. In the gate notebook set `RUN_MODE = "hardware"` and choose **Run All** to submit to `ibm_fez`. New outputs go to a timestamped run folder under `results/gate_runs/`. Each folder contains the assignment export and any selected decoder results from the same run. [Account setup](qkd_connect.py) · [Gate notebook](Gate_Baseline.ipynb)
+For a hardware run, run `python qkd_connect.py` with your local `apikey.json` beside it. Use unique JSON field names, a nonempty string for `apikey` and an optional string or null for `crn`. The script rejects duplicate fields before authentication. After verification it overwrites the named account `default-ibm-quantum-platform` used by the gate notebook. In the gate notebook set `RUN_MODE = "hardware"` and choose **Run All** to submit to `ibm_fez`. New outputs go to a timestamped run folder under `results/gate_runs/`. Each folder contains the assignment export and any selected decoder results from the same run. [Account setup](qkd_connect.py) · [Gate notebook](Gate_Baseline.ipynb)
 
 Set `USE_HARDWARE_BASELINE = True` in the repeated-secret notebook to apply the saved assignment rates and recalibrate Bob's alarms. Set `GATE_BASELINE_FILE` to the printed file for a new run or to `results/gate_baseline_aer.json` for the saved Aer baseline. [Repeated-secret notebook](QFT_Repeated_Secret.ipynb)
 

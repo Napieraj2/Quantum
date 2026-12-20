@@ -56,6 +56,19 @@ class QKDConnectTests(unittest.TestCase):
                 self.service.assert_not_called()
                 self.service.save_account.assert_not_called()
 
+    def test_duplicate_fields_stop_before_authentication(self):
+        cases = (
+            '{"apikey": "first", "apikey": "second"}',
+            '{"apikey": "token", "crn": "instance", "crn": null}',
+        )
+        for contents in cases:
+            with self.subTest(contents=contents):
+                self.service.reset_mock()
+                with patch.object(Path, "open", mock_open(read_data=contents)):
+                    with self.assertRaisesRegex(ValueError, "^apikey[.]json contains duplicate fields$"):
+                        self.module.main()
+                self.assertEqual(self.service.mock_calls, [])
+
     def test_failed_authentication_does_not_overwrite_the_account(self):
         self.service.side_effect = RuntimeError("authentication failed")
         with self.assertRaisesRegex(RuntimeError, "authentication failed"):
